@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/playlistItemContainer"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:padding="8dp"
+    android:gravity="center_vertical"
+    android:background="@color/dark_background_subtle"
+    android:clickable="true"
+    android:focusable="true">
+
+    <LinearLayout
+        android:id="@+id/playlistInfoContainer"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp">
+
+        <TextView
+            android:id="@+id/playlistName"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            tools:text="My Epic Playlist"
+            android:textColor="@color/colorWhite"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/playlistTrackCount"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            tools:text="15 tracks"
+            android:textColor="@color/light_gray" />
+    </LinearLayout>
+
+    <Button
+        android:id="@+id/btnLoadPlaylist"
+        style="@style/Widget.MaterialComponents.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:minWidth="0dp"
+        android:minHeight="40dp"
+        android:text="Load" />
+
+
+
+    <ImageButton
+        android:id="@+id/btnDuplicatePlaylist"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:src="@android:drawable/ic_input_add"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="Duplicate Playlist"
+        app:tint="@color/light_gray"
+        android:layout_marginStart="4dp"/>
+
+    <ImageButton
+        android:id="@+id/btnDeletePlaylist"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:src="@drawable/ic_delete"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="Delete Playlist"
+        app:tint="@color/light_gray"
+        android:layout_marginStart="4dp"/>
+
+</LinearLayout>

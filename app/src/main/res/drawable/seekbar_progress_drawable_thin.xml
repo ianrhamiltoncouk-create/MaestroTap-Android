@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+This version uses hard-coded colors to prevent any loading errors
+if a @color/ reference is missing.
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Background (the gray bar) -->
+    <item android:id="@android:id/background">
+        <shape android:shape="rectangle">
+            <!-- FIX: Using hard-coded dark gray color -->
+            <solid android:color="#424242" />
+            <corners android:radius="1dp" />
+            <size android:height="2dp" />
+        </shape>
+    </item>
+
+    <!-- Progress (the purple bar) -->
+    <item android:id="@android:id/progress">
+        <clip>
+            <shape android:shape="rectangle">
+                <!-- FIX: Using a hard-coded purple color -->
+                <!-- You can change this hex code to any color you like -->
+                <solid android:color="#9C27B0" />
+                <corners android:radius="1dp" />
+                <size android:height="2dp" />
+            </shape>
+        </clip>
+    </item>
+</layer-list>
