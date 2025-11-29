@@ -1,4 +1,4 @@
-package com.example.maestrotap
+package com.maestrotap.app
 
 import android.app.Activity
 import android.content.Context

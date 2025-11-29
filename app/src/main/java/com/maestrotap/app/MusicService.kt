@@ -1,4 +1,4 @@
-package com.example.maestrotap
+package com.maestrotap.app
 
 import android.animation.ValueAnimator
 import android.app.Notification
@@ -27,33 +27,33 @@ import androidx.core.app.NotificationCompat
 import androidx.media.session.MediaButtonReceiver
 // FIX: Import LocalBroadcastManager
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
-import com.example.maestrotap.loadTracks
-import com.example.maestrotap.getUriLabel
+import com.maestrotap.app.loadTracks
+import com.maestrotap.app.getUriLabel
 
 class MusicService : Service() {
 
     companion object {
-        const val ACTION_INIT = "com.example.maestrotap.action.INIT"
-        const val ACTION_PLAY_PAUSE = "com.example.maestrotap.action.PLAY_PAUSE"
-        const val ACTION_PLAY = "com.example.maestrotap.action.PLAY"
-        const val ACTION_PAUSE = "com.example.maestrotap.action.PAUSE" // This will be "pause and queue"
+        const val ACTION_INIT = "com.maestrotap.app.action.INIT"
+        const val ACTION_PLAY_PAUSE = "com.maestrotap.app.action.PLAY_PAUSE"
+        const val ACTION_PLAY = "com.maestrotap.app.action.PLAY"
+        const val ACTION_PAUSE = "com.maestrotap.app.action.PAUSE" // This will be "pause and queue"
         // FIX: Add new action for "pause only"
-        const val ACTION_PAUSE_ONLY = "com.example.maestrotap.action.PAUSE_ONLY"
-        const val ACTION_STOP = "com.example.maestrotap.action.STOP"
-        const val ACTION_NEXT = "com.example.maestrotap.action.NEXT"
-        const val ACTION_PREV = "com.example.maestrotap.action.PREV"
-        const val ACTION_SET_PLAYLIST = "com.example.maestrotap.action.SET_PLAYLIST"
-        const val ACTION_SKIP_TO_INDEX = "com.example.maestrotap.action.SKIP_TO_INDEX"
-        const val ACTION_PREPARE_INDEX = "com.example.maestrotap.action.PREPARE_INDEX"
-        const val ACTION_SET_FADE_DURATION = "com.example.maestrotap.action.SET_FADE"
-        const val ACTION_UPDATE_CURRENT_TRACK_PROPS = "com.example.maestrotap.action.UPDATE_PROPS"
-        const val ACTION_ARM_SWITCH = "com.example.maestrotap.action.ARM_SWITCH"
-        const val ACTION_DISARM_SWITCH = "com.example.maestrotap.action.DISARM_SWITCH"
-        const val ACTION_PERFORM_ARMED_SWITCH = "com.example.maestrotap.action.PERFORM_ARMED_SWITCH"
-        const val ACTION_SEEK_TO = "com.example.maestrotap.action.SEEK_TO"
+        const val ACTION_PAUSE_ONLY = "com.maestrotap.app.action.PAUSE_ONLY"
+        const val ACTION_STOP = "com.maestrotap.app.action.STOP"
+        const val ACTION_NEXT = "com.maestrotap.app.action.NEXT"
+        const val ACTION_PREV = "com.maestrotap.app.action.PREV"
+        const val ACTION_SET_PLAYLIST = "com.maestrotap.app.action.SET_PLAYLIST"
+        const val ACTION_SKIP_TO_INDEX = "com.maestrotap.app.action.SKIP_TO_INDEX"
+        const val ACTION_PREPARE_INDEX = "com.maestrotap.app.action.PREPARE_INDEX"
+        const val ACTION_SET_FADE_DURATION = "com.maestrotap.app.action.SET_FADE"
+        const val ACTION_UPDATE_CURRENT_TRACK_PROPS = "com.maestrotap.app.action.UPDATE_PROPS"
+        const val ACTION_ARM_SWITCH = "com.maestrotap.app.action.ARM_SWITCH"
+        const val ACTION_DISARM_SWITCH = "com.maestrotap.app.action.DISARM_SWITCH"
+        const val ACTION_PERFORM_ARMED_SWITCH = "com.maestrotap.app.action.PERFORM_ARMED_SWITCH"
+        const val ACTION_SEEK_TO = "com.maestrotap.app.action.SEEK_TO"
         const val EXTRA_POSITION_MS = "extra_position_ms"
-        const val ACTION_TOGGLE_GLOBAL_RUN_THROUGH = "com.example.maestrotap.action.TOGGLE_GLOBAL_RUN_THROUGH"
-        const val ACTION_GLOBAL_RUN_THROUGH_STATE_CHANGED = "com.example.maestrotap.action.GLOBAL_RUN_THROUGH_STATE_CHANGED"
+        const val ACTION_TOGGLE_GLOBAL_RUN_THROUGH = "com.maestrotap.app.action.TOGGLE_GLOBAL_RUN_THROUGH"
+        const val ACTION_GLOBAL_RUN_THROUGH_STATE_CHANGED = "com.maestrotap.app.action.GLOBAL_RUN_THROUGH_STATE_CHANGED"
         const val EXTRA_URIS = "extra_uris"
         const val EXTRA_INDEX = "extra_index"
         const val EXTRA_FADE_SECONDS = "extra_fade_seconds"
@@ -65,7 +65,7 @@ class MusicService : Service() {
         const val EXTRA_VOLUME = "EXTRA_VOLUME" // <-- 1. ADD THIS
 
         // FIX: Add state broadcast constants
-        const val ACTION_PLAYBACK_STATE_CHANGED = "com.example.maestrotap.action.PLAYBACK_STATE_CHANGED"
+        const val ACTION_PLAYBACK_STATE_CHANGED = "com.maestrotap.app.action.PLAYBACK_STATE_CHANGED"
         const val EXTRA_PLAYBACK_STATE = "extra_playback_state"
 
 
@@ -627,6 +627,7 @@ class MusicService : Service() {
         isPrepared = false
         isSwitchArmed = false
         updateSwitchArmedStateInPrefs(false)
+        session.isActive = false // Release control of media buttons
         abandonFocus(); updatePlaybackState(PlaybackStateCompat.STATE_STOPPED); startForeground(NOTIF_ID, buildNotification())
     }
 

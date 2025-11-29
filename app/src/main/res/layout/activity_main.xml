@@ -355,4 +355,19 @@
         android:visibility="gone"
         android:backgroundTint="@color/purple_button" />
 
+    <TextView
+        android:id="@+id/btnPrivacyPolicy"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/privacy_policy"
+        android:textColor="@color/light_gray"
+        android:textSize="12sp"
+        android:layout_gravity="center_horizontal"
+        android:padding="8dp"
+        android:layout_marginTop="16dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:background="?attr/selectableItemBackground"
+        android:visibility="gone" />
+
 </LinearLayout>

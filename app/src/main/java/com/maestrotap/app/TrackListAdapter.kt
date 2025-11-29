@@ -1,4 +1,4 @@
-package com.example.maestrotap
+package com.maestrotap.app
 
 import android.content.Context
 import android.graphics.Color // Import standard Color
@@ -20,7 +20,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.slider.RangeSlider
-import com.example.maestrotap.MusicService.Companion.ACTION_PLAYBACK_STATE_CHANGED
+import com.maestrotap.app.MusicService.Companion.ACTION_PLAYBACK_STATE_CHANGED
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import android.content.Intent
 import android.content.IntentFilter

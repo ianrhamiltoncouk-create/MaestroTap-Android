@@ -4,22 +4,22 @@ plugins {
 }
 
 android {
-    namespace = "com.example.maestrotap" // Ensure this matches your package name
-    compileSdk = 34 // Or your target SDK version
+    namespace = "com.maestrotap.app" // Ensure this matches your package name
+    compileSdk = 35 // Or your target SDK version
 
     defaultConfig {
-        applicationId = "com.example.maestrotap" // Ensure this matches your package name
+        applicationId = "com.maestrotap.app" // Ensure this matches your package name
         minSdk = 26 // <-- Updated value to fix adaptive icon error
-        targetSdk = 34 // Or your target SDK version
-        versionCode = 1
-        versionName = "1.0"
+        targetSdk = 35 // Or your target SDK version
+        versionCode = 3
+        versionName = "1.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

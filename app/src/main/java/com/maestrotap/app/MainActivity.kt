@@ -1,4 +1,4 @@
-package com.example.maestrotap
+package com.maestrotap.app
 
 import androidx.lifecycle.lifecycleScope // Import lifecycleScope
 import kotlinx.coroutines.launch // Import launch
@@ -36,13 +36,13 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.example.maestrotap.MusicService
+import com.maestrotap.app.MusicService
 // FIX: Import the broadcast actions from MusicService
-import com.example.maestrotap.MusicService.Companion.ACTION_PERFORM_ARMED_SWITCH
-import com.example.maestrotap.MusicService.Companion.ACTION_DISARM_SWITCH
+import com.maestrotap.app.MusicService.Companion.ACTION_PERFORM_ARMED_SWITCH
+import com.maestrotap.app.MusicService.Companion.ACTION_DISARM_SWITCH
 // Import seek actions
-import com.example.maestrotap.MusicService.Companion.ACTION_SEEK_TO
-import com.example.maestrotap.MusicService.Companion.EXTRA_POSITION_MS
+import com.maestrotap.app.MusicService.Companion.ACTION_SEEK_TO
+import com.maestrotap.app.MusicService.Companion.EXTRA_POSITION_MS
 
 import java.util.Collections // Import Collections
 import java.util.Locale
@@ -51,7 +51,7 @@ import android.os.Looper
 import android.content.BroadcastReceiver // Import BroadcastReceiver
 
 // Import helpers (This will now work correctly)
-import com.example.maestrotap.*
+import com.maestrotap.app.*
 
 // Simple data class to hold info about loaded lists for minimization/linking
 data class LoadedListInfo(
@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
     private lateinit var btnDeleteSelected: ImageButton
     private lateinit var btnDeleteAllTracks: ImageButton // New button
     private lateinit var btnLanguage: ImageButton // New button
+    private lateinit var btnPrivacyPolicy: TextView
     // --- REMOVED Full Screen Views ---
     // ---------------------
 
@@ -295,12 +296,13 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
             btnDeleteSelected = findViewById(R.id.btnDeleteSelected)
             btnDeleteAllTracks = findViewById(R.id.btnDeleteAllTracks)
             btnLanguage = findViewById(R.id.btnLanguage)
+            btnPrivacyPolicy = findViewById(R.id.btnPrivacyPolicy)
 
             // --- FIX: REMOVED THE LINES CAUSING THE CRASH ---
             // appTitleBar = findViewById(R.id.appTitleBar)
             // tabsLayout = findViewById(R.id.tabsLayout)
 
-            val viewsToCheck: List<View?> = listOf(appTitle, txtStatus, tabControls, tabTracks, varBtnAdd, tabPlaylists, btnToggle, btnStop, trackListRecyclerView, seekBarFadeDuration, textViewFadeDuration, btnAddFilesStaging, btnAddPlaylist, fadeControlsLayout, btnPlayStopGroup, mainControlsContainer, stagingActionsLayout, btnMoveStagingToMain, btnMoveStagingToPlaylist, btnMoveStagingToAllTracks, txtHeader, listContainer, minimizedListContainer, btnLinkPlaylist, btnClearList, btnGlobalRunThrough, btnSaveNowPlaying, btnGoPro, multiSelectActionsLayout, btnQueueSelected, btnPlaylistSelected, btnDeleteSelected, btnDeleteAllTracks, btnLanguage) // <-- ADDED btnLanguage
+            val viewsToCheck: List<View?> = listOf(appTitle, txtStatus, tabControls, tabTracks, varBtnAdd, tabPlaylists, btnToggle, btnStop, trackListRecyclerView, seekBarFadeDuration, textViewFadeDuration, btnAddFilesStaging, btnAddPlaylist, fadeControlsLayout, btnPlayStopGroup, mainControlsContainer, stagingActionsLayout, btnMoveStagingToMain, btnMoveStagingToPlaylist, btnMoveStagingToAllTracks, txtHeader, listContainer, minimizedListContainer, btnLinkPlaylist, btnClearList, btnGlobalRunThrough, btnSaveNowPlaying, btnGoPro, multiSelectActionsLayout, btnQueueSelected, btnPlaylistSelected, btnDeleteSelected, btnDeleteAllTracks, btnLanguage, btnPrivacyPolicy) // <-- ADDED btnLanguage
             viewsToCheck.forEachIndexed { index, view -> if (view == null) throw IllegalStateException("Fatal: Missing UI component at index $index. Check IDs.") }
 
             fadeDurationSeconds = prefs.getFloat("fade_duration_s", 3.0f)
@@ -344,6 +346,10 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
 
             btnGoPro.setOnClickListener {
                 proVersionManager.launchPurchaseFlow(this)
+            }
+
+            btnPrivacyPolicy.setOnClickListener {
+                showPrivacyPolicyDialog()
             }
 
             // --- [START] MODIFIED BUTTON LOGIC ---
@@ -1124,6 +1130,8 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
             setSwitchArmed(false)
         }
 
+        btnPrivacyPolicy.isVisible = isTracks
+
         // --- REMOVED Full screen logic ---
         // appTitleBar.isVisible = true // <-- No longer referenced
         // tabsLayout.isVisible = true // <-- No longer referenced
@@ -1589,17 +1597,17 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
 
         var didUpdateDurations = false
         val retriever = MediaMetadataRetriever()
-        allSavedTracks.forEach { track ->
-            if (track.durationMs <= 0L) {
+        allSavedTracks.forEach {
+            if (it.durationMs <= 0L) {
                 try {
-                    retriever.setDataSource(this@MainActivity, track.uri)
+                    retriever.setDataSource(this@MainActivity, it.uri)
                     val durationStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                    track.durationMs = durationStr?.toLongOrNull() ?: 0L
-                    if (track.durationMs > 0) didUpdateDurations = true
-                    else Log.w("MainActivity", "Duration still 0 for ${track.uri}")
+                    it.durationMs = durationStr?.toLongOrNull() ?: 0L
+                    if (it.durationMs > 0) didUpdateDurations = true
+                    else Log.w("MainActivity", "Duration still 0 for ${it.uri}")
                 } catch (e: Exception) {
-                    Log.w("MainActivity", "Failed to get duration for saved track ${track.uri}", e)
-                    track.durationMs = 0
+                    Log.w("MainActivity", "Failed to get duration for saved track ${it.uri}", e)
+                    it.durationMs = 0
                 }
             }
         }
@@ -1647,7 +1655,8 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
                 putExtra(MusicService.EXTRA_IS_LOOPING, t.isLooping);
                 putExtra(MusicService.EXTRA_RUN_THROUGH, t.runThrough);
                 putExtra(MusicService.EXTRA_PAUSE_AND_HOLD, t.pauseAndHold);
-                putExtra(MusicService.EXTRA_VOLUME, t.volume) };
+                putExtra(MusicService.EXTRA_VOLUME, t.volume)
+            };
             ContextCompat.startForegroundService(this, i)
         }
     }
@@ -1689,6 +1698,20 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
 
 
     // --- Dialog Helpers ---
+
+    private fun showPrivacyPolicyDialog() {
+        try {
+            val policyText = assets.open("privacy_policy.md").bufferedReader().use { it.readText() }
+            AlertDialog.Builder(this)
+                .setTitle(getString(R.string.privacy_policy))
+                .setMessage(policyText)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        } catch (e: Exception) {
+            Log.e("MainActivity", "Error reading privacy policy", e)
+            Toast.makeText(this, "Could not load privacy policy.", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     private fun showAddPlaylistDialog() {
         val input = EditText(this).apply {
@@ -1935,6 +1958,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
             .show()
     }
 
+    @Suppress("DEPRECATION")
     private fun setLocale(languageCode: String) {
         val locale = Locale(languageCode)
         Locale.setDefault(locale)
@@ -1955,10 +1979,11 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
         // We ensure that the primary active list's name is updated to the current locale's "Now Playing" string.
     }
 
+    @Suppress("DEPRECATION")
     private fun loadLocale() {
         val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
         val language = prefs.getString("language", "en") // Default to English
-        val locale = Locale(language)
+        val locale = Locale(language ?: "en")
         Locale.setDefault(locale)
         val resources = resources
         val configuration = resources.configuration
@@ -1976,7 +2001,6 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
             saveTracks(allSavedTracks)
             Log.d("MainActivity", "Saved ${newTracksToSave.size} new tracks to master list")
         }
-
         playlist.trackUris.addAll(tracks.map { it.uri })
         savePlaylists(allPlaylists)
         Toast.makeText(this, getString(R.string.added_tracks_to, tracks.size, playlist.name), Toast.LENGTH_SHORT).show()
