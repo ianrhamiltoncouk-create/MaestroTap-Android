@@ -1,6 +1,12 @@
 package com.maestrotap.app
 
-import androidx.lifecycle.lifecycleScope // Import lifecycleScope
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.app.ActivityCompat
+import io.flic.flic2libandroid.Flic2Button
+import io.flic.flic2libandroid.Flic2Manager
+import io.flic.flic2libandroid.Flic2ScanCallback
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch // Import launch
 import android.app.AlertDialog
 import android.text.TextWatcher // Import TextWatcher
@@ -28,7 +34,7 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.DrawableCompat
@@ -49,22 +55,136 @@ import java.util.Locale
 import android.os.Handler
 import android.os.Looper
 import android.content.BroadcastReceiver // Import BroadcastReceiver
-
-// Import helpers (This will now work correctly)
-import com.maestrotap.app.*
-
-// Simple data class to hold info about loaded lists for minimization/linking
-data class LoadedListInfo(
-    val id: String = java.util.UUID.randomUUID().toString(), // Unique ID for this instance
-    var name: String,
-    val tracks: MutableList<Track>,
-    var isMinimized: Boolean = false,
-    var associatedPlaylistId: String? = null // Link to original Playlist if loaded from one
-)
+import com.maestrotap.app.databinding.ActivityMainBinding
 
 // Correctly implement PlaylistActionListener
-class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionListener, TrackMoveListener {
+class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionListener, TrackMoveListener {
 
+    private lateinit var binding: ActivityMainBinding
+
+    private val PERMISSION_REQUEST_CODE = 1
+
+    companion object {
+        const val RESULT_SUCCESS = 0
+        const val RESULT_FAILED = 1
+        const val RESULT_TIMED_OUT = 2
+        const val RESULT_CANCELED = 3
+
+        const val FAILURE_ALREADY_CONNECTED_TO_ANOTHER_DEVICE = 0
+        const val FAILURE_ALREADY_PAIRED_WITH_THIS_DEVICE = 1
+        const val FAILURE_LOCATION_PERMISSION_MISSING = 2
+        const val FAILURE_BLUETOOTH_PERMISSION_MISSING = 3
+        const val FAILURE_BLUETOOTH_OFF = 4
+        const val FAILURE_NOT_FOUND = 5
+        const val FAILURE_GENERIC_ERROR = 6
+        const val FAILURE_APP_CREDENTIALS_NOT_MATCHING_DENIED_BY_APP = 7
+        const val FAILURE_APP_CREDENTIALS_NOT_MATCHING_DENIED_BY_BUTTON = 8
+        const val FAILURE_GENUINE_CHECK_FAILED = 9
+        const val FAILURE_BUTTON_NOT_IN_PAIRABLE_MODE = 10
+    }
+
+    private fun hasPermissions(): Boolean {
+        return if (Build.VERSION.SDK_INT < 31) {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED &&
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun requestPermissions() {
+        if (Build.VERSION.SDK_INT < 31) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), PERMISSION_REQUEST_CODE)
+        } else {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), PERMISSION_REQUEST_CODE)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == PERMISSION_REQUEST_CODE) {
+            if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
+                startFlicScan()
+            } else {
+                Toast.makeText(this, "Permissions required to scan for Flic buttons", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun startFlicScan() {
+        binding.txtStatus.text = "Scanning for Flic..."
+        Log.d("Flic2", "Starting Flic scan...")
+        Flic2Manager.getInstance().startScan(object : Flic2ScanCallback {
+            override fun onDiscoveredAlreadyPairedButton(button: Flic2Button) {
+                Log.d("Flic2", "onDiscoveredAlreadyPairedButton: ${button.name}")
+                binding.txtStatus.text = "Found paired button: ${button.name}. Connecting..."
+                connectFlicButton(button)
+            }
+
+            override fun onDiscovered(bdAddr: String) {
+                Log.d("Flic2", "onDiscovered: $bdAddr")
+                binding.txtStatus.text = "Found Flic, connecting..."
+            }
+
+            override fun onConnected() {
+                Log.d("Flic2", "onConnected")
+                binding.txtStatus.text = "Connected, pairing..."
+            }
+
+
+
+            override fun onComplete(result: Int, subCode: Int, button: Flic2Button?) {
+                Log.d("Flic2", "Scan complete: result=$result, subCode=$subCode, button=${button?.name}")
+                if (result == RESULT_SUCCESS) {
+                    if (button != null) {
+                        binding.txtStatus.text = "Paired button: ${button.name}"
+                        connectFlicButton(button)
+                    } else {
+                        binding.txtStatus.text = "Scan complete, but no button object returned."
+                        Log.w("Flic2", "Scan successful but no button returned.")
+                    }
+                } else {
+                    val errorMsg = when (result) {
+                        RESULT_TIMED_OUT -> "Scan timed out. Please try again."
+                        RESULT_CANCELED -> "Scan was canceled."
+                        RESULT_FAILED -> when (subCode) {
+                            FAILURE_ALREADY_CONNECTED_TO_ANOTHER_DEVICE -> "Button is already connected to another device."
+                            FAILURE_ALREADY_PAIRED_WITH_THIS_DEVICE -> "Button is already paired with this device."
+                            FAILURE_LOCATION_PERMISSION_MISSING -> "Location permission is missing. Please grant it in settings."
+                            FAILURE_BLUETOOTH_PERMISSION_MISSING -> "Bluetooth permission is missing. Please grant it in settings."
+                            FAILURE_BLUETOOTH_OFF -> "Bluetooth is turned off. Please turn it on and try again."
+                            FAILURE_NOT_FOUND -> "No Flic buttons were found nearby."
+                            FAILURE_GENERIC_ERROR -> "An unknown error occurred during the scan."
+                            FAILURE_APP_CREDENTIALS_NOT_MATCHING_DENIED_BY_APP,
+                            FAILURE_APP_CREDENTIALS_NOT_MATCHING_DENIED_BY_BUTTON -> "App credentials mismatch. Please try unpairing and repairing the button."
+                            FAILURE_GENUINE_CHECK_FAILED -> "This Flic button could not be verified as genuine."
+                            FAILURE_BUTTON_NOT_IN_PAIRABLE_MODE -> "Flic button is not in pairable mode. Hold it down for 7 seconds until it blinks."
+                            else -> "Scan failed with an unknown error (subCode: $subCode)."
+                        }
+                        else -> "An unknown error occurred (result: $result)."
+                    }
+                    Log.e("Flic2", "Scan failed: $errorMsg")
+                    binding.txtStatus.text = "Scan failed. See message."
+                    Toast.makeText(this@MainActivity, errorMsg, Toast.LENGTH_LONG).show()
+                }
+            }
+        })
+    }
+
+    private fun connectFlicButton(button: Flic2Button) {
+        Log.d("Flic2", "Connecting to Flic button: ${button.name}")
+        button.connect()
+
+        // Restart the service to make sure the listener is attached
+        val intent = Intent(this, Flic2SampleService::class.java)
+        stopService(intent)
+        ContextCompat.startForegroundService(this, intent)
+    }
 
     // --- Pro Version Manager ---
     private lateinit var proVersionManager: ProVersionManager
@@ -72,42 +192,8 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
     // ---------------------------
 
     // --- UI Components ---
-    private lateinit var appTitle: TextView // New: App title
-    private lateinit var txtStatus: TextView
-    private lateinit var varBtnAdd: TextView
-    private lateinit var btnToggle: Button
-    private lateinit var btnStop: Button
-    private lateinit var trackListRecyclerView: RecyclerView
-    private lateinit var seekBarFadeDuration: SeekBar
-    private lateinit var textViewFadeDuration: TextView
-    private lateinit var tabControls: TextView
-    private lateinit var tabTracks: TextView
-    private lateinit var tabPlaylists: TextView
-    private lateinit var btnAddFilesStaging: Button
-    private lateinit var btnAddPlaylist: Button
-    private lateinit var fadeControlsLayout: LinearLayout
-    private lateinit var btnPlayStopGroup: View
-    private lateinit var mainControlsContainer: View
-    private lateinit var stagingActionsLayout: LinearLayout
-    private lateinit var btnMoveStagingToMain: Button
-    private lateinit var btnMoveStagingToPlaylist: Button
-    private lateinit var btnMoveStagingToAllTracks: Button // New button
-    private lateinit var txtHeader: TextView
-    private lateinit var listContainer: LinearLayout
-    private lateinit var minimizedListContainer: LinearLayout
-    private lateinit var btnLinkPlaylist: Button
-    private lateinit var btnClearList: ImageButton
-    private lateinit var btnGlobalRunThrough: ImageButton
-    private lateinit var btnSaveNowPlaying: ImageButton
-    private lateinit var btnGoPro: Button // New: Go Pro button
-    private lateinit var multiSelectActionsLayout: LinearLayout
-    private lateinit var btnQueueSelected: ImageButton
-    private lateinit var btnPlaylistSelected: ImageButton
-    private lateinit var btnDeleteSelected: ImageButton
-    private lateinit var btnDeleteAllTracks: ImageButton // New button
-    private lateinit var btnLanguage: ImageButton // New button
-    private lateinit var btnPrivacyPolicy: TextView
-    // --- REMOVED Full Screen Views ---
+    // All UI component declarations are now handled by ViewBinding
+    // and can be removed from here.
     // ---------------------
 
     // --- State ---
@@ -134,7 +220,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
     // -----------------------
 
     override fun onTrackLongPressed(position: Int) {
-        if (activeTab == tabTracks) {
+        if (activeTab == binding.tabTracks) {
             toggleMultiSelectMode()
         }
     }
@@ -145,12 +231,12 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
         if (isMultiSelectMode) {
             // Enter multi-select mode
             trackListAdapter.setAdapterMode(AdapterMode.MULTI_SELECT)
-            multiSelectActionsLayout.isVisible = true
+            binding.multiSelectActionsLayout.isVisible = true
             updateMultiSelectHeader()
         } else {
             // Exit multi-select mode
             trackListAdapter.setAdapterMode(AdapterMode.ALL_TRACKS)
-            multiSelectActionsLayout.isVisible = false
+            binding.multiSelectActionsLayout.isVisible = false
             // Reset selection and update UI
             allSavedTracks.forEach { it.isSelected = false }
             trackListAdapter.notifyDataSetChanged()
@@ -160,7 +246,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
 
     private fun updateMultiSelectHeader() {
         val selectedCount = trackListAdapter.getSelectedTracks().size
-        txtHeader.text = "$selectedCount selected (Tap to cancel)"
+        binding.txtHeader.text = "$selectedCount selected (Tap to cancel)"
     }
 
 
@@ -190,13 +276,13 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == MusicService.ACTION_PLAYBACK_STATE_CHANGED) {
                 val newState = intent.getIntExtra(MusicService.EXTRA_PLAYBACK_STATE, PlaybackStateCompat.STATE_NONE)
-                if (::trackListAdapter.isInitialized && activeTab == tabControls) {
+                if (::trackListAdapter.isInitialized && activeTab == binding.tabControls) {
                     trackListAdapter.updatePlaybackState(newState)
                 }
                 if (newState == PlaybackStateCompat.STATE_PLAYING) {
-                    btnToggle.text = getString(R.string.pause)
+                    binding.btnToggle.text = getString(R.string.pause)
                 } else {
-                    btnToggle.text = getString(R.string.play)
+                    binding.btnToggle.text = getString(R.string.play)
                 }
             }
         }
@@ -205,7 +291,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
 
     private val updateUIRunnable = object : Runnable {
         override fun run() {
-            if (activeTab == tabControls && activeLists.isNotEmpty() && ::trackListAdapter.isInitialized) {
+            if (activeTab == binding.tabControls && activeLists.isNotEmpty() && ::trackListAdapter.isInitialized) {
                 val currentList = activeLists[0].tracks
                 if (currentList.isNotEmpty()) {
                     val serviceCurrentIndex: Int = prefs.getInt("current_track_index", 0)
@@ -216,9 +302,9 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
                         trackListAdapter.updatePlaybackState(currentState)
                     }
                     if (currentState == PlaybackStateCompat.STATE_PLAYING) {
-                        btnToggle.text = getString(R.string.pause)
+                        binding.btnToggle.text = getString(R.string.pause)
                     } else {
-                        btnToggle.text = getString(R.string.play)
+                        binding.btnToggle.text = getString(R.string.play)
                     }
 
                     if (serviceCurrentIndex != currentTrackIndex && serviceCurrentIndex >= 0 && serviceCurrentIndex < currentList.size) {
@@ -256,14 +342,14 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
             val startIndex = stagingTracks.size
             stagingTracks.addAll(tracksToAdd)
 
-            if (activeTab == varBtnAdd) {
-                val needsAdapterUpdate = !::trackListAdapter.isInitialized || trackListRecyclerView.adapter != trackListAdapter || trackListAdapter.mode != AdapterMode.STAGING
+            if (activeTab == binding.varBtnAdd) {
+                val needsAdapterUpdate = !::trackListAdapter.isInitialized || binding.trackListRecyclerView.adapter != trackListAdapter || trackListAdapter.mode != AdapterMode.STAGING
                 if (needsAdapterUpdate) {
                     Log.d("MainActivity", "Adapter mismatch on Add tab, resetting adapter.")
                     showAddTracksView()
                 }
                 try {
-                    if (::trackListAdapter.isInitialized && trackListRecyclerView.adapter == trackListAdapter) {
+                    if (::trackListAdapter.isInitialized && binding.trackListRecyclerView.adapter == trackListAdapter) {
                         trackListAdapter.notifyItemRangeInserted(startIndex, tracksToAdd.size)
                     } else {
                         Log.e("MainActivity", "Adapter still not set correctly after reset.")
@@ -275,41 +361,29 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
                 }
             }
             Toast.makeText(this, getString(R.string.added_tracks_to_staging, tracksToAdd.size), Toast.LENGTH_SHORT).show()
-            if (::txtStatus.isInitialized && activeTab == varBtnAdd) txtStatus.text = "(${stagingTracks.size} tracks pending)"
+            if (::binding.isInitialized && activeTab == binding.varBtnAdd) binding.txtStatus.text = "(${stagingTracks.size} tracks pending)"
         }
 
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         loadLocale() // Load the saved language
-        setContentView(R.layout.activity_main)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
 
         try {
-            appTitle = findViewById(R.id.appTitle); // Find the new title view
-            txtStatus = findViewById(R.id.txtStatus); tabControls = findViewById(R.id.tabControls); tabTracks = findViewById(R.id.tabTracks); varBtnAdd = findViewById(R.id.varBtnAdd); tabPlaylists = findViewById(R.id.tabPlaylists); btnToggle = findViewById(R.id.btnToggle); btnStop = findViewById(R.id.btnStop); trackListRecyclerView = findViewById(R.id.trackListRecyclerView); seekBarFadeDuration = findViewById(R.id.seekBarFadeDuration); textViewFadeDuration = findViewById(R.id.textViewFadeDuration); btnAddFilesStaging = findViewById(R.id.btnAddFilesStaging); btnAddPlaylist = findViewById(R.id.btnAddPlaylist); fadeControlsLayout = findViewById(R.id.fadeControlsLayout); btnPlayStopGroup = findViewById(R.id.btnPlayStopGroup); mainControlsContainer = findViewById(R.id.mainControlsContainer); stagingActionsLayout = findViewById(R.id.stagingActionsLayout); btnMoveStagingToMain = findViewById(R.id.btnMoveStagingToMain); btnMoveStagingToPlaylist = findViewById(R.id.btnMoveStagingToPlaylist); txtHeader = findViewById(R.id.txtHeader); listContainer = findViewById(R.id.listContainer); minimizedListContainer = findViewById(R.id.minimizedListContainer); btnLinkPlaylist = findViewById(R.id.btnLinkPlaylist); btnClearList = findViewById(R.id.btnClearList); btnGlobalRunThrough = findViewById(R.id.btnGlobalRunThrough)
-            btnSaveNowPlaying = findViewById(R.id.btnSaveNowPlaying)
-            btnGoPro = findViewById(R.id.btnGoPro) // Find the new button
-            btnMoveStagingToAllTracks = findViewById(R.id.btnMoveStagingToAllTracks) // Find the new button
-            multiSelectActionsLayout = findViewById(R.id.multiSelectActionsLayout)
-            btnQueueSelected = findViewById(R.id.btnQueueSelected)
-            btnPlaylistSelected = findViewById(R.id.btnPlaylistSelected)
-            btnDeleteSelected = findViewById(R.id.btnDeleteSelected)
-            btnDeleteAllTracks = findViewById(R.id.btnDeleteAllTracks)
-            btnLanguage = findViewById(R.id.btnLanguage)
-            btnPrivacyPolicy = findViewById(R.id.btnPrivacyPolicy)
+            // All findViewById calls are now replaced by binding properties.
+            // Example: binding.appTitle, binding.txtStatus, etc.
 
             // --- FIX: REMOVED THE LINES CAUSING THE CRASH ---
             // appTitleBar = findViewById(R.id.appTitleBar)
             // tabsLayout = findViewById(R.id.tabsLayout)
 
-            val viewsToCheck: List<View?> = listOf(appTitle, txtStatus, tabControls, tabTracks, varBtnAdd, tabPlaylists, btnToggle, btnStop, trackListRecyclerView, seekBarFadeDuration, textViewFadeDuration, btnAddFilesStaging, btnAddPlaylist, fadeControlsLayout, btnPlayStopGroup, mainControlsContainer, stagingActionsLayout, btnMoveStagingToMain, btnMoveStagingToPlaylist, btnMoveStagingToAllTracks, txtHeader, listContainer, minimizedListContainer, btnLinkPlaylist, btnClearList, btnGlobalRunThrough, btnSaveNowPlaying, btnGoPro, multiSelectActionsLayout, btnQueueSelected, btnPlaylistSelected, btnDeleteSelected, btnDeleteAllTracks, btnLanguage, btnPrivacyPolicy) // <-- ADDED btnLanguage
-            viewsToCheck.forEachIndexed { index, view -> if (view == null) throw IllegalStateException("Fatal: Missing UI component at index $index. Check IDs.") }
-
             fadeDurationSeconds = prefs.getFloat("fade_duration_s", 3.0f)
-            seekBarFadeDuration.progress = (fadeDurationSeconds * 10).toInt()
-            textViewFadeDuration.text = String.format(Locale.US, "%.1fs", fadeDurationSeconds)
+            binding.seekBarFadeDuration.progress = (fadeDurationSeconds * 10).toInt()
+            binding.textViewFadeDuration.text = String.format(Locale.US, "%.1fs", fadeDurationSeconds)
 
-            trackListRecyclerView.layoutManager = LinearLayoutManager(this)
+            binding.trackListRecyclerView.layoutManager = LinearLayoutManager(this)
             loadInitialData()
 
             trackListAdapter = TrackListAdapter(mutableListOf(), -1, this).apply {
@@ -320,21 +394,21 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
             initializeActiveLists()
 
             // Set Listeners
-            tabControls.setOnClickListener { view: View -> setActiveTab(view as TextView) }
-            tabTracks.setOnClickListener { view: View -> setActiveTab(view as TextView) }
-            varBtnAdd.setOnClickListener { view: View -> setActiveTab(view as TextView) }
-            tabPlaylists.setOnClickListener { view: View -> viewingPlaylist = null; setActiveTab(view as TextView) }
-            txtHeader.setOnClickListener { handleHeaderClick() }
+            binding.tabControls.setOnClickListener { view: View -> setActiveTab(view as TextView) }
+            binding.tabTracks.setOnClickListener { view: View -> setActiveTab(view as TextView) }
+            binding.varBtnAdd.setOnClickListener { view: View -> setActiveTab(view as TextView) }
+            binding.tabPlaylists.setOnClickListener { view: View -> viewingPlaylist = null; setActiveTab(view as TextView) }
+            binding.txtHeader.setOnClickListener { handleHeaderClick() }
 
-            appTitle.setOnLongClickListener {
+            binding.appTitle.setOnLongClickListener {
                 showPromoCodeDialog()
                 true // Consume the long-click
             }
 
 
-            btnAddFilesStaging.setOnClickListener { pickAudioPlaylist.launch(arrayOf("audio/*")) }
+            binding.btnAddFilesStaging.setOnClickListener { pickAudioPlaylist.launch(arrayOf("audio/*")) }
 
-            btnAddPlaylist.setOnClickListener {
+            binding.btnAddPlaylist.setOnClickListener {
                 if (isProUser || allPlaylists.size < 1) { // Allow unlimited playlists for pro users, or the first playlist for free users
                     showAddPlaylistDialog()
                 } else {
@@ -344,16 +418,16 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
                 }
             }
 
-            btnGoPro.setOnClickListener {
+            binding.btnGoPro.setOnClickListener {
                 proVersionManager.launchPurchaseFlow(this)
             }
 
-            btnPrivacyPolicy.setOnClickListener {
+            binding.btnPrivacyPolicy.setOnClickListener {
                 showPrivacyPolicyDialog()
             }
 
             // --- [START] MODIFIED BUTTON LOGIC ---
-            btnToggle.setOnClickListener {
+            binding.btnToggle.setOnClickListener {
                 val currentState = prefs.getInt("current_playback_state", PlaybackStateCompat.STATE_PAUSED)
 
                 if (currentState == PlaybackStateCompat.STATE_PLAYING) {
@@ -413,17 +487,17 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
             }
             // --- [END] MODIFIED BUTTON LOGIC ---
 
-            btnStop.setOnClickListener { startMusicService(MusicService.ACTION_STOP) }
-            btnClearList.setOnClickListener{ showClearListConfirmation() }
-            btnSaveNowPlaying.setOnClickListener { handleSaveNowPlaying() }
+            binding.btnStop.setOnClickListener { startMusicService(MusicService.ACTION_STOP) }
+            binding.btnClearList.setOnClickListener{ showClearListConfirmation() }
+            binding.btnSaveNowPlaying.setOnClickListener { handleSaveNowPlaying() }
             // btnFullScreen.setOnClickListener { toggleFullScreen() } // <-- REMOVED
-            btnGlobalRunThrough.setOnClickListener { toggleGlobalRunThrough() }
-            btnMoveStagingToMain.setOnClickListener { moveAllStagingToMain() }
-            btnMoveStagingToPlaylist.setOnClickListener { moveAllStagingToPlaylist() }
-            btnMoveStagingToAllTracks.setOnClickListener { moveStagingToAllTracks() }
-            btnLinkPlaylist.setOnClickListener { showLinkPlaylistDialog() }
+            binding.btnGlobalRunThrough.setOnClickListener { toggleGlobalRunThrough() }
+            binding.btnMoveStagingToMain.setOnClickListener { moveAllStagingToMain() }
+            binding.btnMoveStagingToPlaylist.setOnClickListener { moveAllStagingToPlaylist() }
+            binding.btnMoveStagingToAllTracks.setOnClickListener { moveStagingToAllTracks() }
+            binding.btnLinkPlaylist.setOnClickListener { showLinkPlaylistDialog() }
 
-            btnQueueSelected.setOnClickListener {
+            binding.btnQueueSelected.setOnClickListener {
                 val selectedTracks = trackListAdapter.getSelectedTracks()
                 if (selectedTracks.isNotEmpty()) {
                     addTracksToSpecificActiveList(selectedTracks, 0)
@@ -431,14 +505,14 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
                 }
             }
 
-            btnPlaylistSelected.setOnClickListener {
+            binding.btnPlaylistSelected.setOnClickListener {
                 val selectedTracks = trackListAdapter.getSelectedTracks()
                 if (selectedTracks.isNotEmpty()) {
                     showAddSelectedToPlaylistDialog(selectedTracks)
                 }
             }
 
-            btnDeleteSelected.setOnClickListener {
+            binding.btnDeleteSelected.setOnClickListener {
                 val selectedTracks = trackListAdapter.getSelectedTracks()
                 if (selectedTracks.isNotEmpty()) {
                     val count = selectedTracks.size
@@ -446,17 +520,17 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
                 }
             }
 
-            btnDeleteAllTracks.setOnClickListener {
+            binding.btnDeleteAllTracks.setOnClickListener {
                 showDeleteAllTracksConfirmationDialog()
             }
 
-            btnLanguage.setOnClickListener {
-                showLanguageDialog()
+            binding.btnSettings.setOnClickListener {
+                SettingsDialog().show(supportFragmentManager, "SettingsDialog")
             }
 
 
-            seekBarFadeDuration.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) { if (fromUser) { fadeDurationSeconds = progress.toFloat() / 10.0f; textViewFadeDuration.text = String.format(Locale.US, "%.1fs", fadeDurationSeconds) } }
+            binding.seekBarFadeDuration.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) { if (fromUser) { fadeDurationSeconds = progress.toFloat() / 10.0f; binding.textViewFadeDuration.text = String.format(Locale.US, "%.1fs", fadeDurationSeconds) } }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) { prefs.edit().putFloat("fade_duration_s", fadeDurationSeconds).apply(); notifyServiceFadeDuration() }
             })
@@ -479,14 +553,20 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
                     isProUser = it
                     Log.d("MainActivity", "Pro Status Updated: $isProUser")
                     // Update visibility of playlist buttons
-                    if (activeTab == tabPlaylists) { // Only update if currently on Playlists tab
-                        btnAddPlaylist.isVisible = isProUser || allPlaylists.isEmpty()
-                        btnGoPro.isVisible = !isProUser && allPlaylists.isNotEmpty()
+                    if (activeTab == binding.tabPlaylists) { // Only update if currently on Playlists tab
+                        binding.btnAddPlaylist.isVisible = isProUser || allPlaylists.isEmpty()
+                        binding.btnGoPro.isVisible = !isProUser && allPlaylists.isNotEmpty()
                     }
                 }
             }
 
-            setActiveTab(tabControls)
+            setActiveTab(binding.tabControls)
+
+            // Add listeners to already paired buttons
+            val buttons = Flic2Manager.getInstance().buttons
+            for (button in buttons) {
+                connectFlicButton(button)
+            }
 
             if (savedInstanceState == null) {
                 if (activeLists.isNotEmpty() && activeLists[0].tracks.isNotEmpty()){
@@ -510,10 +590,10 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
             return
         }
 
-        if (activeTab == tabPlaylists && viewingPlaylist != null) {
+        if (activeTab == binding.tabPlaylists && viewingPlaylist != null) {
             viewingPlaylist = null
             showPlaylistsView()
-        } else if (activeTab == tabControls && currentActiveListIndex in activeLists.indices) {
+        } else if (activeTab == binding.tabControls && currentActiveListIndex in activeLists.indices) {
             val currentListInfo = activeLists[currentActiveListIndex]
             currentListInfo.isMinimized = !currentListInfo.isMinimized
             Log.d("MainActivity", "Toggled minimize for '${currentListInfo.name}' to ${currentListInfo.isMinimized}")
@@ -550,7 +630,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
 
     // --- TrackMoveListener Implementation ---
     override fun onTracksReordered() {
-        if (activeTab == tabControls && currentActiveListIndex in activeLists.indices) {
+        if (activeTab == binding.tabControls && currentActiveListIndex in activeLists.indices) {
             val listInfo = activeLists[currentActiveListIndex]
             Log.d("MainActivity", "Controls list '${listInfo.name}' reordered")
             if (currentActiveListIndex == 0) {
@@ -577,13 +657,13 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
                 Log.d("MainActivity", "Reordered non-playing list, no service update needed yet.")
             }
 
-        } else if (activeTab == tabTracks) {
+        } else if (activeTab == binding.tabTracks) {
             Log.d("MainActivity", "All Tracks reordered")
             saveTracks(allSavedTracks)
-        } else if (activeTab == tabPlaylists && viewingPlaylist != null) {
+        } else if (activeTab == binding.tabPlaylists && viewingPlaylist != null) {
             Log.d("MainActivity", "Playlist ${viewingPlaylist?.name} reordered")
             viewingPlaylist?.trackUris?.clear()
-            if (::trackListAdapter.isInitialized && trackListRecyclerView.adapter == trackListAdapter) {
+            if (::trackListAdapter.isInitialized && binding.trackListRecyclerView.adapter == trackListAdapter) {
                 viewingPlaylist?.trackUris?.addAll(trackListAdapter.playlist.map { it.uri })
             }
             savePlaylists(allPlaylists)
@@ -617,11 +697,11 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
                     savePlaylists(allPlaylists)
                     Toast.makeText(this, getString(R.string.added_to_playlist, selectedPlaylist.name), Toast.LENGTH_SHORT).show()
 
-                    if (activeTab == tabPlaylists && viewingPlaylist?.id == selectedPlaylist.id) {
+                    if (activeTab == binding.tabPlaylists && viewingPlaylist?.id == selectedPlaylist.id) {
                         trackListAdapter.playlist.add(track)
                         trackListAdapter.notifyItemInserted(trackListAdapter.playlist.size - 1)
-                        txtHeader.text = "${selectedPlaylist.name} (${selectedPlaylist.trackUris.size} tracks) (<- Back)"
-                        txtStatus.text = "(${selectedPlaylist.trackUris.size} tracks)"
+                        binding.txtHeader.text = "${selectedPlaylist.name} (${selectedPlaylist.trackUris.size} tracks) (<- Back)"
+                        binding.txtStatus.text = "(${selectedPlaylist.trackUris.size} tracks)"
                     }
 
                 } else {
@@ -657,7 +737,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
         savePlaylists(allPlaylists)
         saveActiveListsState(activeLists, currentActiveListIndex)
 
-        if (::trackListAdapter.isInitialized && trackListRecyclerView.adapter == trackListAdapter) {
+        if (::trackListAdapter.isInitialized && binding.trackListRecyclerView.adapter == trackListAdapter) {
             try {
                 val adapterPosition = trackListAdapter.playlist.indexOfFirst { it.uri == trackUri }
                 if (adapterPosition != -1) {
@@ -700,10 +780,10 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
 
     override fun onTrackUpdated(index: Int, updatedTrack: Track) {
         val listToUpdate: MutableList<Track>? = when(activeTab) {
-            tabTracks -> allSavedTracks
-            varBtnAdd -> stagingTracks
-            tabPlaylists -> if (viewingPlaylist != null && ::trackListAdapter.isInitialized && trackListRecyclerView.adapter == trackListAdapter) trackListAdapter.playlist else null
-            tabControls -> if (currentActiveListIndex in activeLists.indices) activeLists[currentActiveListIndex].tracks else null
+           binding.tabTracks -> allSavedTracks
+            binding.varBtnAdd -> stagingTracks
+            binding.tabPlaylists -> if (viewingPlaylist != null && ::trackListAdapter.isInitialized && binding.trackListRecyclerView.adapter == trackListAdapter) trackListAdapter.playlist else null
+            binding.tabControls -> if (currentActiveListIndex in activeLists.indices) activeLists[currentActiveListIndex].tracks else null
             else -> null
         }
         if (listToUpdate != null && index >= 0 && index < listToUpdate.size && listToUpdate.getOrNull(index)?.uri == updatedTrack.uri) {
@@ -712,10 +792,10 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
             if (allIdx != -1) allSavedTracks[allIdx] = updatedTrack
             saveTracks(allSavedTracks)
 
-            if (activeTab == tabControls && currentActiveListIndex == 0 && index == currentTrackIndex) {
+            if (activeTab == binding.tabControls && currentActiveListIndex == 0 && index == currentTrackIndex) {
                 notifyServiceCurrentTrackUpdate()
             }
-            if (activeTab == tabControls && currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
+            if (activeTab == binding.tabControls && currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
                 updateGlobalRunThroughButtonState(activeLists[0].tracks.all { it.runThrough })
             }
 
@@ -727,7 +807,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
 
     // --- [START] MODIFIED SINGLE TAP LOGIC ---
     override fun onTrackSingleTapped(index: Int) {
-        if (activeTab == tabControls && currentActiveListIndex == 0 && index >= 0 && index < activeLists.getOrNull(0)?.tracks?.size ?: 0) {
+        if (activeTab == binding.tabControls && currentActiveListIndex == 0 && index >= 0 && index < activeLists.getOrNull(0)?.tracks?.size ?: 0) {
 
             // --- NEW LOGIC ---
             val currentState = prefs.getInt("current_playback_state", PlaybackStateCompat.STATE_PAUSED)
@@ -768,7 +848,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
     // --- [END] MODIFIED SINGLE TAP LOGIC ---
 
     override fun onTrackDoubleTapped(index: Int) {
-        if (activeTab == tabControls && currentActiveListIndex == 0 && index >= 0 && index < activeLists.getOrNull(0)?.tracks?.size ?: 0) {
+        if (activeTab == binding.tabControls && currentActiveListIndex == 0 && index >= 0 && index < activeLists.getOrNull(0)?.tracks?.size ?: 0) {
             Log.d("MainActivity", "Double tap (Play) Now Playing $index")
             playTrackAtIndex(index)
         } else {
@@ -777,7 +857,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
     }
 
     override fun onTrackSeek(positionMs: Long) {
-        if (activeTab == tabControls && currentActiveListIndex == 0) {
+        if (activeTab == binding.tabControls && currentActiveListIndex == 0) {
             Log.d("MainActivity", "Seek request to $positionMs")
             val i = Intent(this, MusicService::class.java).apply {
                 action = ACTION_SEEK_TO
@@ -788,7 +868,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
     }
 
     override fun onTrackDeleteClicked(index: Int) {
-        if (activeTab == tabControls && currentActiveListIndex == 0 && index >= 0 && index < activeLists.getOrNull(0)?.tracks?.size ?: 0) {
+        if (activeTab == binding.tabControls && currentActiveListIndex == 0 && index >= 0 && index < activeLists.getOrNull(0)?.tracks?.size ?: 0) {
             val currentList = activeLists[0].tracks
             if (index < 0 || index >= currentList.size) {
                 Log.e("MainActivity", "Attempted to delete track at invalid index $index from Now Playing")
@@ -808,16 +888,16 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
                 prefs.edit().putInt("current_track_index", currentTrackIndex).apply()
                 if (currentTrackIndex != -1) onTrackSingleTapped(currentTrackIndex)
                 // --- FIX 1 ---
-                else { txtStatus.text = "(0)\ntracks"; startMusicService(MusicService.ACTION_STOP) }
+                else { binding.txtStatus.text = "(0)\ntracks"; startMusicService(MusicService.ACTION_STOP) }
             } else if (index < currentTrackIndex) {
                 currentTrackIndex--; prefs.edit().putInt("current_track_index", currentTrackIndex).apply()
             }
 
             if (::trackListAdapter.isInitialized && !activeLists[0].isMinimized) trackListAdapter.updateCurrentIndex(currentTrackIndex)
             // --- FIX 2 ---
-            if(activeTab == tabControls) txtStatus.text = "(${currentList.size})\ntracks"
+            if(activeTab == binding.tabControls) binding.txtStatus.text = "(${currentList.size})\ntracks"
             updateMinimizeHeaderState(0)
-            if (activeTab == tabControls && currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
+            if (activeTab == binding.tabControls && currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
                 updateGlobalRunThroughButtonState(activeLists[0].tracks.all { it.runThrough })
             }
         } else {
@@ -857,7 +937,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
         }
 
         playTrackAtIndex(currentTrackIndex)
-        setActiveTab(tabControls)
+        setActiveTab(binding.tabControls)
     }
 
     override fun onAddTrackToQueueClicked(track: Track) {
@@ -880,7 +960,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
         targetListInfo.tracks.addAll(tracks)
 
         if (listIndex == 0) {
-            if (::trackListAdapter.isInitialized && activeTab == tabControls && currentActiveListIndex == 0 && !targetListInfo.isMinimized) {
+            if (::trackListAdapter.isInitialized && activeTab == binding.tabControls && currentActiveListIndex == 0 && !targetListInfo.isMinimized) {
                 try {
                     trackListAdapter.notifyItemRangeInserted(startIdx, tracks.size)
                 } catch (e: Exception) {
@@ -891,10 +971,10 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
             val joinedUris = targetListInfo.tracks.joinToString(";") { it.uri.toString() }
             startMusicService(MusicService.ACTION_SET_PLAYLIST, joinedUris)
             // --- FIX 3 ---
-            if (::txtStatus.isInitialized && activeTab == tabControls && currentActiveListIndex == 0 && !targetListInfo.isMinimized) txtStatus.text = "(${targetListInfo.tracks.size})\ntracks"
+            if (binding.txtStatus != null && activeTab == binding.tabControls && currentActiveListIndex == 0 && !targetListInfo.isMinimized) binding.txtStatus.text = "(${targetListInfo.tracks.size})\ntracks"
             updateMinimizeHeaderState(0)
 
-            if (activeTab == tabControls && currentActiveListIndex == 0 && !targetListInfo.isMinimized) {
+            if (activeTab == binding.tabControls && currentActiveListIndex == 0 && !targetListInfo.isMinimized) {
                 updateGlobalRunThroughButtonState(targetListInfo.tracks.all { it.runThrough })
             }
         } else {
@@ -911,7 +991,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
     override fun onRemoveTrackFromPlaylist(playlist: Playlist, position: Int) {
         if (viewingPlaylist == null || viewingPlaylist?.id != playlist.id) return
         try {
-            if (::trackListAdapter.isInitialized && trackListRecyclerView.adapter == trackListAdapter && position >= 0 && position < trackListAdapter.playlist.size) {
+            if (::trackListAdapter.isInitialized && binding.trackListRecyclerView.adapter == trackListAdapter && position >= 0 && position < trackListAdapter.playlist.size) {
                 val trackToRemove = trackListAdapter.playlist[position]
                 val removed = playlist.trackUris.remove(trackToRemove.uri)
 
@@ -921,8 +1001,8 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
                     trackListAdapter.notifyItemRemoved(position)
                     trackListAdapter.notifyItemRangeChanged(position, playlist.trackUris.size)
                     Toast.makeText(this, "Removed track from '${playlist.name}'", Toast.LENGTH_SHORT).show()
-                    txtHeader.text = "${playlist.name} (${playlist.trackUris.size} tracks) (<- Back)"
-                    txtStatus.text = "(${playlist.trackUris.size} tracks)"
+                    binding.txtHeader.text = "${playlist.name} (${playlist.trackUris.size} tracks) (<- Back)"
+                    binding.txtStatus.text = "(${playlist.trackUris.size} tracks)"
                 } else {
                     Log.w("MainActivity", "Track URI not found in playlist's URI list.")
                     Toast.makeText(this, "Error removing track", Toast.LENGTH_SHORT).show()
@@ -958,7 +1038,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
 
         val joinedUris: String = newList.tracks.joinToString(";") { it.uri.toString() }
         startMusicService(MusicService.ACTION_SET_PLAYLIST, joinedUris)
-        setActiveTab(tabControls)
+        setActiveTab(binding.tabControls)
         if (newList.tracks.isNotEmpty()) {
             handler.postDelayed({ onTrackSingleTapped(0) }, 100)
         }
@@ -993,7 +1073,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
                 }
 
                 allPlaylists.remove(playlist)
-                if (::playlistAdapter.isInitialized && trackListRecyclerView.adapter == playlistAdapter) {
+                if (::playlistAdapter.isInitialized && binding.trackListRecyclerView.adapter == playlistAdapter) {
                     try {
                         playlistAdapter.notifyItemRemoved(position)
                         playlistAdapter.notifyItemRangeChanged(position, allPlaylists.size)
@@ -1004,9 +1084,9 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
                 }
                 savePlaylists(allPlaylists)
 
-                if (activeTab == tabPlaylists && viewingPlaylist == null) {
-                    txtHeader.text = "Playlists (${allPlaylists.size})"
-                    txtStatus.text = "Select a playlist"
+                if (activeTab == binding.tabPlaylists && viewingPlaylist == null) {
+                    binding.txtHeader.text = "Playlists (${allPlaylists.size})"
+                    binding.txtStatus.text = "Select a playlist"
                 }
 
 
@@ -1046,13 +1126,13 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
         allPlaylists.add(position + 1, newPlaylist)
         savePlaylists(allPlaylists)
 
-        if (::playlistAdapter.isInitialized && trackListRecyclerView.adapter == playlistAdapter) {
+        if (::playlistAdapter.isInitialized && binding.trackListRecyclerView.adapter == playlistAdapter) {
             playlistAdapter.notifyItemInserted(position + 1)
         }
 
         Toast.makeText(this, getString(R.string.created_playlist, newName), Toast.LENGTH_SHORT).show()
-        if (activeTab == tabPlaylists) {
-            txtHeader.text = "Playlists (${allPlaylists.size})"
+        if (activeTab == binding.tabPlaylists) {
+            binding.txtHeader.text = "Playlists (${allPlaylists.size})"
         }
     }
 
@@ -1080,7 +1160,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
                         savePlaylists(allPlaylists)
 
                         // Update adapter
-                        if (::playlistAdapter.isInitialized && trackListRecyclerView.adapter == playlistAdapter) {
+                        if (::playlistAdapter.isInitialized && binding.trackListRecyclerView.adapter == playlistAdapter) {
                             playlistAdapter.notifyItemChanged(position)
                         }
 
@@ -1113,7 +1193,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
             toggleMultiSelectMode()
         }
 
-        listOf(tabControls, tabTracks, varBtnAdd, tabPlaylists).forEach {
+        listOf(binding.tabControls,binding.tabTracks, binding.varBtnAdd, binding.tabPlaylists).forEach {
             it.setTextColor(ContextCompat.getColor(this, R.color.light_gray))
             it.setTypeface(null, android.graphics.Typeface.NORMAL)
         }
@@ -1121,57 +1201,57 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
         activeTabView.setTypeface(null, android.graphics.Typeface.BOLD)
         activeTab = activeTabView
 
-        val isControls = activeTabView == tabControls
-        val isTracks = activeTabView == tabTracks
-        val isAdd = activeTabView == varBtnAdd
-        val isPlaylists = activeTabView == tabPlaylists
+        val isControls = activeTabView == binding.tabControls
+        val isTracks = activeTabView ==binding.tabTracks
+        val isAdd = activeTabView == binding.varBtnAdd
+        val isPlaylists = activeTabView == binding.tabPlaylists
 
         if (!isControls) {
             setSwitchArmed(false)
         }
 
-        btnPrivacyPolicy.isVisible = isTracks
+        binding.btnPrivacyPolicy
 
         // --- REMOVED Full screen logic ---
         // appTitleBar.isVisible = true // <-- No longer referenced
         // tabsLayout.isVisible = true // <-- No longer referenced
-        txtHeader.isVisible = isControls || isTracks || isPlaylists
-        mainControlsContainer.isVisible = true
+        binding.txtHeader.isVisible = isControls || isTracks || isPlaylists
+        binding.mainControlsContainer.isVisible = true
         // --- END REMOVED ---
 
         val controlsListMinimized = isControls && currentActiveListIndex in activeLists.indices && activeLists[currentActiveListIndex].isMinimized
 
-        trackListRecyclerView.isVisible = isTracks || isAdd || (isPlaylists && viewingPlaylist != null) || (isControls && !controlsListMinimized)
-        minimizedListContainer.isVisible = isControls && (controlsListMinimized || (!controlsListMinimized && activeLists.size > 1))
+        binding.trackListRecyclerView.isVisible = isTracks || isAdd || (isPlaylists && viewingPlaylist != null) || (isControls && !controlsListMinimized)
+        binding.minimizedListContainer.isVisible = isControls && (controlsListMinimized || (!controlsListMinimized && activeLists.size > 1))
 
         // Show play controls if NOT minimized
         val showPlayControls = isControls && !controlsListMinimized
-        btnPlayStopGroup.isVisible = showPlayControls
-        btnClearList.isVisible = showPlayControls && currentActiveListIndex == 0
-        btnSaveNowPlaying.isVisible = showPlayControls && currentActiveListIndex == 0
+        binding.btnPlayStopGroup.isVisible = showPlayControls
+        binding.btnClearList.isVisible = showPlayControls && currentActiveListIndex == 0
+        binding.btnSaveNowPlaying.isVisible = showPlayControls && currentActiveListIndex == 0
         // btnFullScreen.isVisible = false // <-- REMOVED
-        btnGlobalRunThrough.isVisible = showPlayControls && currentActiveListIndex == 0
+        binding.btnGlobalRunThrough.isVisible = showPlayControls && currentActiveListIndex == 0
 
-        fadeControlsLayout.isVisible = isControls
-        btnAddFilesStaging.isVisible = isAdd
-        btnAddPlaylist.isVisible = isPlaylists && viewingPlaylist == null
-        stagingActionsLayout.isVisible = isAdd
-        listContainer.isVisible = true
-        btnLinkPlaylist.isVisible = isControls && controlsListMinimized
-        btnDeleteAllTracks.isVisible = false // Hide by default
+        binding.fadeControlsLayout.isVisible = isControls
+binding.btnAddFilesStaging.isVisible = isAdd
+        binding.btnAddPlaylist.isVisible = isPlaylists && viewingPlaylist == null
+        binding.stagingActionsLayout.isVisible = isAdd
+        binding.listContainer.isVisible = true
+        binding.btnLinkPlaylist.isVisible = isControls && controlsListMinimized
+binding.btnDeleteAllTracks.isVisible = false // Hide by default
 
 
         itemTouchHelper?.attachToRecyclerView(null)
         itemTouchHelper = null
 
-        txtHeader.isClickable = (isPlaylists && viewingPlaylist != null) || (isControls && activeLists.isNotEmpty())
+        binding.txtHeader.isClickable = (isPlaylists && viewingPlaylist != null) || (isControls && activeLists.isNotEmpty())
 
 
         when (activeTabView) {
-            tabControls -> showCurrentPlaylistView()
-            tabTracks -> showAllTracksView()
-            varBtnAdd -> showAddTracksView()
-            tabPlaylists -> showPlaylistsView()
+            binding.tabControls -> showCurrentPlaylistView()
+           binding.tabTracks -> showAllTracksView()
+            binding.varBtnAdd -> showAddTracksView()
+            binding.tabPlaylists -> showPlaylistsView()
         }
         updateHeaderText()
     }
@@ -1179,19 +1259,19 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
     // --- REMOVED toggleFullScreen() function ---
 
     private fun updateHeaderText() {
-        txtHeader.text = when {
-            activeTab == tabControls -> activeLists.getOrNull(currentActiveListIndex)?.name ?: getString(R.string.now_playing)
-            activeTab == tabTracks -> getString(R.string.all_tracks_count, allSavedTracks.size)
-            activeTab == varBtnAdd -> getString(R.string.add_tracks_staging)
-            activeTab == tabPlaylists -> if (viewingPlaylist == null) getString(R.string.playlists_count, allPlaylists.size) else getString(R.string.back_button_label, viewingPlaylist?.name)
+        binding.txtHeader.text = when {
+            activeTab == binding.tabControls -> activeLists.getOrNull(currentActiveListIndex)?.name ?: getString(R.string.now_playing)
+            activeTab == binding.tabTracks -> getString(R.string.all_tracks_count, allSavedTracks.size)
+            activeTab == binding.varBtnAdd -> getString(R.string.add_tracks_staging)
+            activeTab == binding.tabPlaylists -> if (viewingPlaylist == null) getString(R.string.playlists_count, allPlaylists.size) else getString(R.string.back_button_label, viewingPlaylist?.name)
             else -> getString(R.string.main)
         }
-        if (activeTab == tabControls && activeLists.isNotEmpty() && currentActiveListIndex in activeLists.indices) {
+        if (activeTab == binding.tabControls && activeLists.isNotEmpty() && currentActiveListIndex in activeLists.indices) {
             val currentListInfo = activeLists[currentActiveListIndex]
             val arrow = ContextCompat.getDrawable(this, if (currentListInfo.isMinimized) android.R.drawable.arrow_up_float else android.R.drawable.arrow_down_float)
-            txtHeader.setCompoundDrawablesWithIntrinsicBounds(null, null, arrow, null)
+            binding.txtHeader.setCompoundDrawablesWithIntrinsicBounds(null, null, arrow, null)
         } else {
-            txtHeader.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0)
+            binding.txtHeader.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0)
         }
     }
 
@@ -1202,24 +1282,24 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
     }
 
     private fun updateControlsView() {
-        if (activeTab != tabControls) return
+        if (activeTab != binding.tabControls) return
 
-        minimizedListContainer.removeAllViews()
-        btnLinkPlaylist.isVisible = false
+        binding.minimizedListContainer.removeAllViews()
+        binding.btnLinkPlaylist.isVisible = false
         itemTouchHelper?.attachToRecyclerView(null)
         itemTouchHelper = null
 
         if (activeLists.isEmpty()) {
-            txtHeader.text = getString(R.string.now_playing)
-            txtHeader.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0)
-            txtStatus.text = "(Empty)"
-            trackListRecyclerView.isVisible = false
-            minimizedListContainer.isVisible = false
-            btnPlayStopGroup.isVisible = false
-            btnClearList.isVisible = false
-            btnSaveNowPlaying.isVisible = false
+            binding.txtHeader.text = getString(R.string.now_playing)
+            binding.txtHeader.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0)
+            binding.txtStatus.text = "(Empty)"
+            binding.trackListRecyclerView.isVisible = false
+            binding.minimizedListContainer.isVisible = false
+            binding.btnPlayStopGroup.isVisible = false
+            binding.btnClearList.isVisible = false
+            binding.btnSaveNowPlaying.isVisible = false
             // btnFullScreen.isVisible = false // <-- REMOVED
-            btnGlobalRunThrough.isVisible = false
+            binding.btnGlobalRunThrough.isVisible = false
             return
         }
 
@@ -1229,24 +1309,24 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
 
         val currentListInfo = activeLists[currentActiveListIndex]
 
-        txtHeader.text = currentListInfo.name
+        binding.txtHeader.text = currentListInfo.name
         val arrow = ContextCompat.getDrawable(this, if (currentListInfo.isMinimized) android.R.drawable.arrow_up_float else android.R.drawable.arrow_down_float)
-        txtHeader.setCompoundDrawablesWithIntrinsicBounds(null, null, arrow, null)
-        txtHeader.isClickable = true
+        binding.txtHeader.setCompoundDrawablesWithIntrinsicBounds(null, null, arrow, null)
+        binding.txtHeader.isClickable = true
 
         // Show/Hide based on minimized state
         val showPlayControls = !currentListInfo.isMinimized
-        btnPlayStopGroup.isVisible = showPlayControls
-        btnClearList.isVisible = showPlayControls && currentActiveListIndex == 0
-        btnSaveNowPlaying.isVisible = showPlayControls && currentActiveListIndex == 0
+        binding.btnPlayStopGroup.isVisible = showPlayControls
+        binding.btnClearList.isVisible = showPlayControls && currentActiveListIndex == 0
+        binding.btnSaveNowPlaying.isVisible = showPlayControls && currentActiveListIndex == 0
         // btnFullScreen.isVisible = showPlayControls // <-- REMOVED
-        btnGlobalRunThrough.isVisible = showPlayControls && currentActiveListIndex == 0
+        binding.btnGlobalRunThrough.isVisible = showPlayControls && currentActiveListIndex == 0
 
         if (currentListInfo.isMinimized) {
-            trackListRecyclerView.isVisible = false
-            minimizedListContainer.isVisible = true
-            txtStatus.text = "(Minimized)"
-            btnLinkPlaylist.isVisible = true
+            binding.trackListRecyclerView.isVisible = false
+            binding.minimizedListContainer.isVisible = true
+            binding.txtStatus.text = "(Minimized)"
+            binding.btnLinkPlaylist.isVisible = true
 
             activeLists.forEachIndexed { index, listInfo ->
                 addMinimizedListView(listInfo, index)
@@ -1254,12 +1334,12 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
 
         } else {
             // Is expanded
-            trackListRecyclerView.isVisible = true
-            minimizedListContainer.isVisible = activeLists.size > 1
-            minimizedListContainer.removeAllViews()
+            binding.trackListRecyclerView.isVisible = true
+            binding.minimizedListContainer.isVisible = activeLists.size > 1
+            binding.minimizedListContainer.removeAllViews()
             // --- FIX 4 ---
-            txtStatus.text = "(${currentListInfo.tracks.size})\ntracks"
-            btnLinkPlaylist.isVisible = false
+            binding.txtStatus.text = "(${currentListInfo.tracks.size})\ntracks"
+            binding.btnLinkPlaylist.isVisible = false
 
             var hasOtherMinimized = false
             activeLists.forEachIndexed { index, listInfo ->
@@ -1268,12 +1348,12 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
                     hasOtherMinimized = true
                 }
             }
-            minimizedListContainer.isVisible = hasOtherMinimized
+            binding.minimizedListContainer.isVisible = hasOtherMinimized
 
 
             val displayTrackIndex = if(currentActiveListIndex == 0) currentTrackIndex else -1
 
-            val needsNewAdapter = !::trackListAdapter.isInitialized || trackListRecyclerView.adapter != trackListAdapter
+            val needsNewAdapter = !::trackListAdapter.isInitialized || binding.trackListRecyclerView.adapter != trackListAdapter
             val needsContentUpdate = ::trackListAdapter.isInitialized && (trackListAdapter.playlist != currentListInfo.tracks || trackListAdapter.mode != AdapterMode.NOW_PLAYING )
 
             if (needsNewAdapter || needsContentUpdate) {
@@ -1281,7 +1361,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
                 trackListAdapter = TrackListAdapter(currentListInfo.tracks, displayTrackIndex , this, AdapterMode.NOW_PLAYING).apply {
                     onSelectionChanged = { updateMultiSelectHeader() }
                 }
-                trackListRecyclerView.adapter = trackListAdapter
+                binding.trackListRecyclerView.adapter = trackListAdapter
             } else {
                 trackListAdapter.updateCurrentIndex(displayTrackIndex)
             }
@@ -1292,7 +1372,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
 
             val callback = TrackMoveCallback(trackListAdapter, this)
             itemTouchHelper = ItemTouchHelper(callback)
-            itemTouchHelper?.attachToRecyclerView(trackListRecyclerView)
+            itemTouchHelper?.attachToRecyclerView(binding.trackListRecyclerView)
 
         }
     }
@@ -1300,7 +1380,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
 
     private fun addMinimizedListView(listInfo: LoadedListInfo, listIndex: Int) {
         val inflater = LayoutInflater.from(this)
-        val view = inflater.inflate(R.layout.minimized_list_item, minimizedListContainer, false)
+        val view = inflater.inflate(R.layout.minimized_list_item, binding.minimizedListContainer, false)
 
         val nameTextView = view.findViewById<TextView>(R.id.minimizedListName)
         val statusTextView = view.findViewById<TextView>(R.id.minimizedListStatus)
@@ -1365,7 +1445,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
             switchToDisplayList(listIndex)
         }
 
-        minimizedListContainer.addView(view)
+        binding.minimizedListContainer.addView(view)
     }
 
 
@@ -1443,39 +1523,39 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
     private fun showAllTracksView() {
         Log.d("MainActivity", "Show All Tracks")
         setSwitchArmed(false)
-        btnDeleteAllTracks.isVisible = true
-        if (!::trackListAdapter.isInitialized || trackListRecyclerView.adapter != trackListAdapter || trackListAdapter.mode != AdapterMode.ALL_TRACKS || trackListAdapter.playlist != allSavedTracks) {
+binding.btnDeleteAllTracks.isVisible = true
+        if (!::trackListAdapter.isInitialized || binding.trackListRecyclerView.adapter != trackListAdapter || trackListAdapter.mode != AdapterMode.ALL_TRACKS || trackListAdapter.playlist != allSavedTracks) {
             Log.d("MainActivity", "Setting TrackListAdapter for All Tracks")
             trackListAdapter = TrackListAdapter(allSavedTracks, -1, this, AdapterMode.ALL_TRACKS).apply {
                 onSelectionChanged = { updateMultiSelectHeader() }
             }
-            trackListRecyclerView.adapter = trackListAdapter
+            binding.trackListRecyclerView.adapter = trackListAdapter
         } else {
             Log.d("MainActivity", "Reusing TrackListAdapter for All Tracks")
             trackListAdapter.setAdapterMode(AdapterMode.ALL_TRACKS)
         }
-        txtStatus.text = "(${allSavedTracks.size} tracks)"
+        binding.txtStatus.text = "(${allSavedTracks.size} tracks)"
 
         itemTouchHelper?.attachToRecyclerView(null)
         val callback = TrackMoveCallback(trackListAdapter, this)
         itemTouchHelper = ItemTouchHelper(callback)
-        itemTouchHelper?.attachToRecyclerView(trackListRecyclerView)
+        itemTouchHelper?.attachToRecyclerView(binding.trackListRecyclerView)
     }
     private fun showAddTracksView() {
         Log.d("MainActivity", "Show Add Tab (Staging)")
         setSwitchArmed(false)
-        trackListRecyclerView.isVisible = true
-        if (!::trackListAdapter.isInitialized || trackListRecyclerView.adapter != trackListAdapter || trackListAdapter.mode != AdapterMode.STAGING || trackListAdapter.playlist != stagingTracks) {
+        binding.trackListRecyclerView.isVisible = true
+        if (!::trackListAdapter.isInitialized || binding.trackListRecyclerView.adapter != trackListAdapter || trackListAdapter.mode != AdapterMode.STAGING || trackListAdapter.playlist != stagingTracks) {
             Log.d("MainActivity", "Setting TrackListAdapter for Staging")
             trackListAdapter = TrackListAdapter(stagingTracks, -1, this, AdapterMode.STAGING).apply {
                 onSelectionChanged = { updateMultiSelectHeader() }
             }
-            trackListRecyclerView.adapter = trackListAdapter
+            binding.trackListRecyclerView.adapter = trackListAdapter
         } else {
             Log.d("MainActivity", "Reusing TrackListAdapter for Staging")
             trackListAdapter.setAdapterMode(AdapterMode.STAGING)
         }
-        txtStatus.text = "(${stagingTracks.size} tracks pending)"
+        binding.txtStatus.text = "(${stagingTracks.size} tracks pending)"
         itemTouchHelper?.attachToRecyclerView(null)
         itemTouchHelper = null
     }
@@ -1484,44 +1564,44 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
         setSwitchArmed(false)
         itemTouchHelper?.attachToRecyclerView(null)
         itemTouchHelper = null
-        trackListRecyclerView.isVisible = true
+        binding.trackListRecyclerView.isVisible = true
 
         if (viewingPlaylist == null) {
-            if (trackListRecyclerView.adapter != playlistAdapter) {
+            if (binding.trackListRecyclerView.adapter != playlistAdapter) {
                 Log.d("MainActivity", "Setting PlaylistAdapter for Playlists Tab")
-                trackListRecyclerView.adapter = playlistAdapter
+                binding.trackListRecyclerView.adapter = playlistAdapter
             }
             if(playlistAdapter.itemCount != allPlaylists.size) {
                 playlistAdapter.notifyDataSetChanged()
             }
-            txtStatus.text = "Select a playlist"
-            btnAddPlaylist.isVisible = isProUser || allPlaylists.isEmpty()
-            btnGoPro.isVisible = !isProUser && allPlaylists.isNotEmpty()
-            txtHeader.text = "Playlists (${allPlaylists.size})"
-            txtHeader.isClickable = false
+            binding.txtStatus.text = "Select a playlist"
+            binding.btnAddPlaylist.isVisible = isProUser || allPlaylists.isEmpty()
+            binding.btnGoPro.isVisible = !isProUser && allPlaylists.isNotEmpty()
+            binding.txtHeader.text = "Playlists (${allPlaylists.size})"
+            binding.txtHeader.isClickable = false
         } else {
             val tracksInPlaylist = viewingPlaylist!!.trackUris.mapNotNull { uri ->
                 allSavedTracks.firstOrNull { it.uri == uri }
             }.toMutableList()
-            if (!::trackListAdapter.isInitialized || trackListRecyclerView.adapter != trackListAdapter || trackListAdapter.mode != AdapterMode.PLAYLIST_VIEW || trackListAdapter.associatedPlaylist?.id != viewingPlaylist?.id) {
+            if (!::trackListAdapter.isInitialized || binding.trackListRecyclerView.adapter != trackListAdapter || trackListAdapter.mode != AdapterMode.PLAYLIST_VIEW || trackListAdapter.associatedPlaylist?.id != viewingPlaylist?.id) {
                 Log.d("MainActivity", "Setting TrackListAdapter for Playlist View")
                 trackListAdapter = TrackListAdapter(tracksInPlaylist, -1, this, AdapterMode.PLAYLIST_VIEW, viewingPlaylist).apply {
                     onSelectionChanged = { updateMultiSelectHeader() }
                 }
-                trackListRecyclerView.adapter = trackListAdapter
+                binding.trackListRecyclerView.adapter = trackListAdapter
             } else {
                 trackListAdapter.setAdapterMode(AdapterMode.PLAYLIST_VIEW)
                 trackListAdapter.associatedPlaylist = viewingPlaylist
                 trackListAdapter.notifyDataSetChanged()
             }
-            txtStatus.text = "(${tracksInPlaylist.size} tracks)"
-            btnAddPlaylist.isVisible = false
-            txtHeader.text = "${viewingPlaylist!!.name} (${tracksInPlaylist.size} tracks) (<- Back)"
-            txtHeader.isClickable = true
+            binding.txtStatus.text = "(${tracksInPlaylist.size} tracks)"
+            binding.btnAddPlaylist.isVisible = false
+            binding.txtHeader.text = "${viewingPlaylist!!.name} (${tracksInPlaylist.size} tracks) (<- Back)"
+            binding.txtHeader.isClickable = true
 
             val callback = TrackMoveCallback(trackListAdapter, this)
             itemTouchHelper = ItemTouchHelper(callback)
-            itemTouchHelper?.attachToRecyclerView(trackListRecyclerView)
+            itemTouchHelper?.attachToRecyclerView(binding.trackListRecyclerView)
         }
     }
 
@@ -1530,23 +1610,23 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
     fun updateMinimizeHeaderState(listIndex: Int) {
         if (listIndex !in activeLists.indices) return
 
-        if (activeTab == tabControls && listIndex == currentActiveListIndex) {
+        if (activeTab == binding.tabControls && listIndex == currentActiveListIndex) {
             val listInfo = activeLists[listIndex]
-            txtHeader.text = listInfo.name
+            binding.txtHeader.text = listInfo.name
             val arrow = ContextCompat.getDrawable(this, if (listInfo.isMinimized) android.R.drawable.arrow_up_float else android.R.drawable.arrow_down_float)
-            txtHeader.setCompoundDrawablesWithIntrinsicBounds(null, null, arrow, null)
+            binding.txtHeader.setCompoundDrawablesWithIntrinsicBounds(null, null, arrow, null)
             if (listInfo.isMinimized) {
                 updateControlsView()
             } else {
                 if (!listInfo.isMinimized) {
                     // --- FIX 5 ---
-                    txtStatus.text = "(${listInfo.tracks.size})\ntracks"
+                    binding.txtStatus.text = "(${listInfo.tracks.size})\ntracks"
                 }
                 if (listIndex == 0) {
                     updateGlobalRunThroughButtonState(listInfo.tracks.all { it.runThrough })
                 }
             }
-        } else if (activeTab == tabControls && activeLists.isNotEmpty() && currentActiveListIndex in activeLists.indices && activeLists[currentActiveListIndex].isMinimized) {
+        } else if (activeTab == binding.tabControls && activeLists.isNotEmpty() && currentActiveListIndex in activeLists.indices && activeLists[currentActiveListIndex].isMinimized) {
             updateControlsView()
         }
     }
@@ -1733,12 +1813,12 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
                         val newPlaylist = Playlist(name = name)
                         allPlaylists.add(newPlaylist)
                         savePlaylists(allPlaylists)
-                        if (::playlistAdapter.isInitialized && trackListRecyclerView.adapter == playlistAdapter) {
+                        if (::playlistAdapter.isInitialized && binding.trackListRecyclerView.adapter == playlistAdapter) {
                             playlistAdapter.notifyItemInserted(allPlaylists.size - 1)
                         }
-                        if (activeTab == tabPlaylists) {
-                            txtHeader.text = getString(R.string.playlists_count, allPlaylists.size)
-                            txtStatus.text = getString(R.string.select_playlist)
+                        if (activeTab == binding.tabPlaylists) {
+                            binding.txtHeader.text = getString(R.string.playlists_count, allPlaylists.size)
+                            binding.txtStatus.text = getString(R.string.select_playlist)
                         }
                     } else {
                         Toast.makeText(this, getString(R.string.playlist_with_name_exists), Toast.LENGTH_SHORT).show()
@@ -1803,12 +1883,12 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
         }
         addTracksToSpecificActiveList(tracksToAdd, 0) // <-- MODIFIED THIS (uses the new variable)
         stagingTracks.clear()
-        if(activeTab == varBtnAdd && ::trackListAdapter.isInitialized && trackListRecyclerView.adapter == trackListAdapter) trackListAdapter.notifyDataSetChanged()
+        if(activeTab == binding.varBtnAdd && ::trackListAdapter.isInitialized && binding.trackListRecyclerView.adapter == trackListAdapter) trackListAdapter.notifyDataSetChanged()
 
         Toast.makeText(this, getString(R.string.moved_all_tracks_to_now_playing), Toast.LENGTH_SHORT).show()
-        if (activeTab == varBtnAdd) {
+        if (activeTab == binding.varBtnAdd) {
             updateHeaderText()
-            txtStatus.text = "(${stagingTracks.size} tracks pending)"
+            binding.txtStatus.text = "(${stagingTracks.size} tracks pending)"
         }
     }
     // --- END OF FIXED FUNCTION ---
@@ -1852,10 +1932,10 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
         val totalTracksAdded = stagingTracks.size
         stagingTracks.clear()
 
-        if (activeTab == varBtnAdd && ::trackListAdapter.isInitialized && trackListRecyclerView.adapter == trackListAdapter) {
+        if (activeTab == binding.varBtnAdd && ::trackListAdapter.isInitialized && binding.trackListRecyclerView.adapter == trackListAdapter) {
             trackListAdapter.notifyDataSetChanged()
             updateHeaderText()
-            txtStatus.text = "(${stagingTracks.size} tracks pending)"
+            binding.txtStatus.text = "(${stagingTracks.size} tracks pending)"
         }
 
         Toast.makeText(this, "Saved $totalTracksAdded tracks to the master list.", Toast.LENGTH_SHORT).show()
@@ -1937,11 +2017,11 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
         startMusicService(MusicService.ACTION_STOP)
         currentTrackIndex = -1
         initializeActiveLists(true) // Re-initialize with empty lists
-        setActiveTab(tabTracks) // Refresh the current tab
+        setActiveTab(binding.tabTracks) // Refresh the current tab
         Toast.makeText(this, getString(R.string.all_tracks_deleted), Toast.LENGTH_SHORT).show()
     }
 
-    private fun showLanguageDialog() {
+    public fun showLanguageDialog() {
         val languages = arrayOf("English", "Español")
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.select_language))
@@ -1959,7 +2039,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
     }
 
     @Suppress("DEPRECATION")
-    private fun setLocale(languageCode: String) {
+    fun setLocale(languageCode: String) {
         val locale = Locale(languageCode)
         Locale.setDefault(locale)
         val resources = resources
@@ -2006,10 +2086,10 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
         Toast.makeText(this, getString(R.string.added_tracks_to, tracks.size, playlist.name), Toast.LENGTH_SHORT).show()
 
         stagingTracks.clear()
-        if (activeTab == varBtnAdd && ::trackListAdapter.isInitialized && trackListRecyclerView.adapter == trackListAdapter) {
+        if (activeTab == binding.varBtnAdd && ::trackListAdapter.isInitialized && binding.trackListRecyclerView.adapter == trackListAdapter) {
             trackListAdapter.notifyDataSetChanged()
             updateHeaderText()
-            txtStatus.text = "(${stagingTracks.size} tracks pending)"
+            binding.txtStatus.text = "(${stagingTracks.size} tracks pending)"
         }
     }
 
@@ -2056,7 +2136,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
         isSwitchArmed = armed
         startMusicService(if (armed) MusicService.ACTION_ARM_SWITCH else MusicService.ACTION_DISARM_SWITCH)
 
-        if (activeTab == tabControls) {
+        if (activeTab == binding.tabControls) {
             updateControlsView()
         }
     }
@@ -2064,7 +2144,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
 
     // --- Clear List Button Logic ---
     private fun showClearListConfirmation() {
-        if (activeTab != tabControls || currentActiveListIndex !in activeLists.indices) return
+        if (activeTab != binding.tabControls || currentActiveListIndex !in activeLists.indices) return
 
         val listToClear = activeLists[currentActiveListIndex]
         if (listToClear.tracks.isEmpty()) {
@@ -2135,7 +2215,7 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
 
     // --- Global Run Through Button Logic ---
     private fun toggleGlobalRunThrough() {
-        if (activeTab != tabControls || currentActiveListIndex != 0 || activeLists.isEmpty()) return
+        if (activeTab != binding.tabControls || currentActiveListIndex != 0 || activeLists.isEmpty()) return
 
         val playingList = activeLists[0].tracks
         if (playingList.isEmpty()) return
@@ -2157,11 +2237,11 @@ class MainActivity : ComponentActivity(), TrackActionListener, PlaylistActionLis
     }
 
     private fun updateGlobalRunThroughButtonState(isAllRunning: Boolean) {
-        if (::btnGlobalRunThrough.isInitialized) {
+        if (binding.btnGlobalRunThrough != null) {
             val grayColor = ContextCompat.getColor(this, R.color.light_gray)
             val purpleColor = ContextCompat.getColor(this, R.color.purple_button)
             val tint = if (isAllRunning) purpleColor else grayColor
-            btnGlobalRunThrough.setColorFilter(tint, PorterDuff.Mode.SRC_IN)
+            binding.btnGlobalRunThrough.setColorFilter(tint, PorterDuff.Mode.SRC_IN)
         }
     }
 

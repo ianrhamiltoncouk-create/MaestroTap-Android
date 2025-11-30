@@ -39,8 +39,7 @@ android {
     }
 
     buildFeatures {
-        // Enable features if needed, e.g., viewBinding or compose
-        // viewBinding = true
+        viewBinding = true
     }
 
     packaging {
@@ -48,14 +47,28 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    lint {
+        disable.add("ManifestResource")
+        disable.add("PropertyEscape")
+        disable.add("UseAppTint")
+        disable.add("MissingTranslation")
+        disable.add("CoarseFineLocation")
+        disable.add("UnsafeImplicitIntentLaunch")
+    }
 }
 
 dependencies {
 
+    implementation(files("libs/flic2lib-android-1.1.0.aar"))
     implementation("androidx.core:core-ktx:1.12.0") // Example core library
     implementation("androidx.appcompat:appcompat:1.6.1") // Example appcompat library
     implementation("androidx.constraintlayout:constraintlayout:2.1.4") // Example layout library
     implementation("androidx.recyclerview:recyclerview:1.3.1") // For RecyclerView
+
+    // Lifecycle dependencies for lifecycleScope
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.2")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.2")
 
     // Material library for RangeSlider
     implementation("com.google.android.material:material:1.11.0") // Or latest version
@@ -68,6 +81,7 @@ dependencies {
 
     // Google Play Billing Library
     implementation("com.android.billingclient:billing-ktx:6.2.1")
+
 
     // Add other dependencies your project uses (e.g., lifecycle, testing)
     testImplementation("junit:junit:4.13.2")

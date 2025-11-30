@@ -1,0 +1,158 @@
+package com.maestrotap.app
+
+import android.Manifest
+import android.content.Context
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.util.Log
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.DialogFragment
+import androidx.recyclerview.widget.LinearLayoutManager
+import com.maestrotap.app.databinding.DialogFlicSecretMenuBinding
+import io.flic.flic2libandroid.Flic2Button
+import io.flic.flic2libandroid.Flic2Manager
+import io.flic.flic2libandroid.Flic2ScanCallback
+
+class FlicSecretMenuDialog : DialogFragment() {
+
+    private var _binding: DialogFlicSecretMenuBinding? = null
+    private val binding get() = _binding!!
+
+    private lateinit var flicButtonAdapter: FlicButtonAdapter
+    private val buttons = mutableListOf<Flic2Button>()
+    private val actionMappings = mutableMapOf<String, FlicAction>()
+    private lateinit var prefs: SharedPreferences
+
+    private val requestPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
+            if (permissions.values.all { it }) {
+                startScan()
+            } else {
+                Toast.makeText(requireContext(), "Permissions are required to scan for Flic buttons.", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+    override fun onCreateView(
+        inflater: LayoutInflater, container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        _binding = DialogFlicSecretMenuBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        prefs = requireActivity().getSharedPreferences("flic_actions", Context.MODE_PRIVATE)
+        loadActionMappings()
+        setupRecyclerView()
+        updateButtonList()
+
+        binding.btnScan.setOnClickListener {
+            if (hasPermissions()) {
+                startScan()
+            } else {
+                requestPermissions()
+            }
+        }
+    }
+
+    private fun setupRecyclerView() {
+        flicButtonAdapter = FlicButtonAdapter(requireContext(), buttons, actionMappings,
+            onActionSelected = { button, event, action ->
+                saveActionMapping(button, event, action)
+            },
+            onForgetButtonClicked = { button ->
+                forgetFlicButton(button)
+            }
+        )
+        binding.rvFlicButtons.layoutManager = LinearLayoutManager(context)
+        binding.rvFlicButtons.adapter = flicButtonAdapter
+    }
+
+    private fun updateButtonList() {
+        buttons.clear()
+        buttons.addAll(Flic2Manager.getInstance().buttons)
+        flicButtonAdapter.notifyDataSetChanged()
+        binding.tvFlicStatus.text = if (buttons.isEmpty()) "No buttons found. Press scan to begin." else "${buttons.size} button(s) found."
+    }
+
+    private fun hasPermissions(): Boolean {
+        val requiredPermissions = if (Build.VERSION.SDK_INT >= 31) {
+            arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.ACCESS_FINE_LOCATION)
+        } else {
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        return requiredPermissions.all { ContextCompat.checkSelfPermission(requireContext(), it) == PackageManager.PERMISSION_GRANTED }
+    }
+
+    private fun requestPermissions() {
+        val requiredPermissions = if (Build.VERSION.SDK_INT >= 31) {
+            arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        } else {
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+        requestPermissionLauncher.launch(requiredPermissions)
+    }
+
+    private fun forgetFlicButton(button: Flic2Button) {
+        Flic2Manager.getInstance().forgetButton(button)
+        Toast.makeText(requireContext(), "Forgot button ${button.name}", Toast.LENGTH_SHORT).show()
+        updateButtonList()
+    }
+
+    private fun startScan() {
+        binding.tvFlicStatus.text = "Scanning..."
+        Flic2Manager.getInstance().startScan(object : Flic2ScanCallback {
+            override fun onDiscoveredAlreadyPairedButton(button: Flic2Button) {
+                binding.tvFlicStatus.text = "Found paired button: ${button.name}"
+                updateButtonList()
+            }
+
+            override fun onDiscovered(bdAddr: String) {
+                binding.tvFlicStatus.text = "Found Flic, connecting..."
+            }
+
+            override fun onConnected() {
+                binding.tvFlicStatus.text = "Connected, pairing..."
+            }
+
+            override fun onComplete(result: Int, subCode: Int, button: Flic2Button?) {
+                if (result == MainActivity.RESULT_SUCCESS && button != null) {
+                    binding.tvFlicStatus.text = "Paired with ${button.name}"
+                    updateButtonList()
+                } else {
+                    binding.tvFlicStatus.text = "Scan failed. Please try again."
+                }
+            }
+        })
+    }
+
+    private fun saveActionMapping(button: Flic2Button, event: FlicButtonEvent, action: FlicAction) {
+        val key = "${button.bdAddr}_${event.name}"
+        prefs.edit().putString(key, action.name).apply()
+    }
+
+    private fun loadActionMappings() {
+        Flic2Manager.getInstance().buttons.forEach { button ->
+            FlicButtonEvent.values().forEach { event ->
+                val key = "${button.bdAddr}_${event.name}"
+                val actionName = prefs.getString(key, FlicAction.NONE.name)
+                val action = FlicAction.valueOf(actionName ?: FlicAction.NONE.name)
+                actionMappings[key] = action
+            }
+        }
+    }
+
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        _binding = null
+    }
+}

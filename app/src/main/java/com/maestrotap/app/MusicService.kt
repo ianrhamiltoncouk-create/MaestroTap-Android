@@ -51,6 +51,8 @@ class MusicService : Service() {
         const val ACTION_DISARM_SWITCH = "com.maestrotap.app.action.DISARM_SWITCH"
         const val ACTION_PERFORM_ARMED_SWITCH = "com.maestrotap.app.action.PERFORM_ARMED_SWITCH"
         const val ACTION_SEEK_TO = "com.maestrotap.app.action.SEEK_TO"
+        const val ACTION_VOLUME_UP = "com.maestrotap.app.action.VOLUME_UP"
+        const val ACTION_VOLUME_DOWN = "com.maestrotap.app.action.VOLUME_DOWN"
         const val EXTRA_POSITION_MS = "extra_position_ms"
         const val ACTION_TOGGLE_GLOBAL_RUN_THROUGH = "com.maestrotap.app.action.TOGGLE_GLOBAL_RUN_THROUGH"
         const val ACTION_GLOBAL_RUN_THROUGH_STATE_CHANGED = "com.maestrotap.app.action.GLOBAL_RUN_THROUGH_STATE_CHANGED"
@@ -164,7 +166,7 @@ class MusicService : Service() {
                         Log.d(TAG, "Play received while armed. Firing broadcast to switch.")
                         isSwitchArmed = false
                         updateSwitchArmedStateInPrefs(false)
-                        sendBroadcast(Intent(ACTION_PERFORM_ARMED_SWITCH))
+                        sendBroadcast(Intent(ACTION_PERFORM_ARMED_SWITCH).setPackage(packageName))
                     } else {
                         playInternal(false)
                     }
@@ -176,7 +178,7 @@ class MusicService : Service() {
                         Log.d(TAG, "Disarming switch due to pause.")
                         isSwitchArmed = false
                         updateSwitchArmedStateInPrefs(false)
-                        sendBroadcast(Intent(ACTION_DISARM_SWITCH))
+                        sendBroadcast(Intent(ACTION_DISARM_SWITCH).setPackage(packageName))
                     }
                 }
 
@@ -189,7 +191,12 @@ class MusicService : Service() {
                 }
 
                 override fun onMediaButtonEvent(mediaButtonIntent: Intent?): Boolean {
-                    val keyEvent = mediaButtonIntent?.getParcelableExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent::class.java)
+                    val keyEvent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        mediaButtonIntent?.getParcelableExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        mediaButtonIntent?.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+                    }
                     if (keyEvent != null && keyEvent.action == android.view.KeyEvent.ACTION_DOWN && keyEvent.repeatCount == 0) {
                         Log.d(TAG, "Media Button Event: ${keyEvent.keyCode}, Armed: $isSwitchArmed")
                         when (keyEvent.keyCode) {
@@ -356,7 +363,7 @@ class MusicService : Service() {
                 isGlobalRunThroughEnabled = !isGlobalRunThroughEnabled
                 updateGlobalRunThroughInPrefs(isGlobalRunThroughEnabled)
                 Log.d(TAG, "Global Run Through toggled to: $isGlobalRunThroughEnabled")
-                sendBroadcast(Intent(ACTION_GLOBAL_RUN_THROUGH_STATE_CHANGED).putExtra("is_enabled", isGlobalRunThroughEnabled))
+                sendBroadcast(Intent(ACTION_GLOBAL_RUN_THROUGH_STATE_CHANGED).setPackage(packageName).putExtra("is_enabled", isGlobalRunThroughEnabled))
             }
             ACTION_PLAY_PAUSE -> {
                 if (isSwitchArmed) {
@@ -381,6 +388,8 @@ class MusicService : Service() {
                     seekInternal(pos)
                 }
             }
+            ACTION_VOLUME_UP -> adjustVolume(AudioManager.ADJUST_RAISE)
+            ACTION_VOLUME_DOWN -> adjustVolume(AudioManager.ADJUST_LOWER)
         }
         return START_STICKY
     }
@@ -523,7 +532,7 @@ class MusicService : Service() {
             Log.w(TAG, "playInternal called but switch is armed. Firing broadcast.")
             isSwitchArmed = false
             updateSwitchArmedStateInPrefs(false)
-            sendBroadcast(Intent(ACTION_PERFORM_ARMED_SWITCH))
+            sendBroadcast(Intent(ACTION_PERFORM_ARMED_SWITCH).setPackage(packageName))
             return
         }
         player?.let {
@@ -871,6 +880,8 @@ class MusicService : Service() {
             }
         }
     }
-
+    private fun adjustVolume(direction: Int) {
+        audioMgr.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
+    }
     private fun flagImmutable(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
 }

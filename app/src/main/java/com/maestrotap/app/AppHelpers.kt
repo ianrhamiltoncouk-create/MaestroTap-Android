@@ -58,65 +58,6 @@ data class Track(
     }
 }
 
-data class Playlist(
-    var name: String,
-    val trackUris: MutableList<Uri> = mutableListOf(),
-    val id: String = java.util.UUID.randomUUID().toString()
-) {
-    fun toJson(): JSONObject {
-        return JSONObject().apply {
-            put("name", name)
-            put("id", id)
-            put("trackUris", JSONArray(trackUris.map { it.toString() }))
-        }
-    }
-
-    companion object {
-        fun fromJson(json: JSONObject): Playlist {
-            val name = json.getString("name")
-            val id = json.optString("id", java.util.UUID.randomUUID().toString())
-            val urisArray = json.getJSONArray("trackUris")
-            val uris = mutableListOf<Uri>()
-            for (i in 0 until urisArray.length()) {
-                uris.add(Uri.parse(urisArray.getString(i)))
-            }
-            return Playlist(name, uris, id)
-        }
-    }
-}
-
-// Data class to represent the saved state of active lists
-data class SavedActiveList(
-    val name: String,
-    val isMinimized: Boolean,
-    val associatedPlaylistId: String?,
-    val trackUris: List<String> // Save URIs as strings
-) {
-    fun toJson(): JSONObject {
-        return JSONObject().apply {
-            put("name", name)
-            put("isMinimized", isMinimized)
-            putOpt("associatedPlaylistId", associatedPlaylistId)
-            put("trackUris", JSONArray(trackUris))
-        }
-    }
-    companion object {
-        fun fromJson(json: JSONObject): SavedActiveList {
-            val urisArray = json.getJSONArray("trackUris")
-            val uris = mutableListOf<String>()
-            for (i in 0 until urisArray.length()) {
-                uris.add(urisArray.getString(i))
-            }
-            return SavedActiveList(
-                name = json.getString("name"),
-                isMinimized = json.getBoolean("isMinimized"),
-                associatedPlaylistId = json.optString("associatedPlaylistId"), // Use optString for nullable
-                trackUris = uris
-            )
-        }
-    }
-}
-
 
 /* ------------ Persistence Helpers (As extension functions) ------------ */
 

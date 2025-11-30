@@ -121,7 +121,7 @@
     <string name="tracks_count">(%1$d tracks)</string>
     <string name="delete_selection_toast">Deleted %1$d tracks.</string>
     <string name="delete_selection_confirmation">"Are you sure you want to delete %1$d selected tracks? This action is permanent."</string>
-    <string name="privacy_policy">Privacy Policy</string>
+    <string name="privacy_policy" translatable="false">Privacy Policy</string>
 
 
 </resources>
