@@ -1111,6 +1111,12 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     }
 
     override fun onDuplicatePlaylistClicked(playlist: Playlist, position: Int) {
+        if (!isProUser) {
+            Toast.makeText(this, getString(R.string.buy_pro_for_unlimited_playlists), Toast.LENGTH_SHORT).show()
+            proVersionManager.launchPurchaseFlow(this)
+            return
+        }
+
         var newName = "${playlist.name} (Copy)"
         var copyIndex = 2
         while (allPlaylists.any { it.name.equals(newName, ignoreCase = true) }) {

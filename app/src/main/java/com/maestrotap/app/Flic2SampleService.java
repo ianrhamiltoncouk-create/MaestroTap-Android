@@ -66,7 +66,7 @@ public class Flic2SampleService extends Service {
         } catch (Exception e) {
             Log.e("Flic2SampleService", "Error in onStartCommand: ", e);
         }
-        return START_STICKY;
+        return START_REDELIVER_INTENT;
     }
 
     private final Flic2ButtonListener buttonListener = new Flic2ButtonListener() {
