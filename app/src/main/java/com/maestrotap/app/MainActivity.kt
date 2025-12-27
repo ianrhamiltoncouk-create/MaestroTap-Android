@@ -55,6 +55,7 @@ import java.util.Locale
 import android.os.Handler
 import android.os.Looper
 import android.content.BroadcastReceiver // Import BroadcastReceiver
+import android.view.WindowManager
 import com.maestrotap.app.databinding.ActivityMainBinding
 
 // Correctly implement PlaylistActionListener
@@ -367,6 +368,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         loadLocale() // Load the saved language
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
