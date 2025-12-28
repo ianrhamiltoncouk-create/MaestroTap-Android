@@ -234,6 +234,26 @@
         android:visibility="gone" />
 
     <Button
+        android:id="@+id/btnExportPlaylists"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/export_playlists"
+        android:backgroundTint="@color/purple_button"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="8dp"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/btnImportPlaylists"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/import_playlists"
+        android:backgroundTint="@color/purple_button"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="8dp"
+        android:visibility="gone" />
+
+    <Button
         android:id="@+id/btnGoPro"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

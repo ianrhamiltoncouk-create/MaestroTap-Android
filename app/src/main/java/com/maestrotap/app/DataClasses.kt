@@ -35,6 +35,15 @@ data class Playlist(
             }
             return Playlist(name, uris, id)
         }
+
+        fun fromJsonList(jsonString: String): List<Playlist> {
+            val jsonArray = JSONArray(jsonString)
+            val playlists = mutableListOf<Playlist>()
+            for (i in 0 until jsonArray.length()) {
+                playlists.add(fromJson(jsonArray.getJSONObject(i)))
+            }
+            return playlists
+        }
     }
 }
 
