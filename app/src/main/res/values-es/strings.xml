@@ -15,11 +15,15 @@
     <string name="toggle_global_follow_on">Alternar seguimiento global</string>
     <string name="save_now_playing_list">Guardar lista de reproducción actual</string>
     <string name="clear_current_list">Limpiar lista actual</string>
-    <string name="add_files_to_staging">Añadir archivos a la zona de preparação</string>
+    <string name="add_files_to_staging">Añadir archivos a la zona de preparacion</string>
     <string name="create_new_playlist">Crear nueva lista de reproducción</string>
+    <string name="export_playlists">Exportar Listas</string>
+    <string name="import_playlists">Importar Listas</string>
     <string name="upgrade_to_pro">Actualizar a Pro</string>
     <string name="fade_out">Desvanecer</string>
     <string name="to_now_playing">Controles</string>
+    <string name="pro">PRO</string>
+    <string name="long_press_to_delete">Mantén presionado para eliminar</string>
     <string name="to_new_playlist">Lista</string>
     <string name="save_to_tracks">Pistas</string>
     <string name="link_existing_playlist">Vincular lista de reproducción existente</string>
@@ -121,4 +125,5 @@
     <string name="tracks_count">(%1$d pistas)</string>
     <string name="delete_selection_toast">Se eliminaron %1$d pistas.</string>
     <string name="delete_selection_confirmation">"¿Seguro que quieres eliminar %1$d pistas? Esta acción es permanente."</string>
+    <string name="empty">Vacío</string>
 </resources>

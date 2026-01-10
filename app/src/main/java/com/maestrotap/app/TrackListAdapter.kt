@@ -364,7 +364,14 @@ class TrackListAdapter(
             }
         }
 
-        holder.btnDeleteTrack?.setOnClickListener { val pos = holder.bindingAdapterPosition; if (pos != RecyclerView.NO_POSITION) listener.onTrackDeleteClicked(pos) }
+        holder.btnDeleteTrack?.setOnLongClickListener {
+            val pos = holder.bindingAdapterPosition
+            if (pos != RecyclerView.NO_POSITION) {
+                listener.onTrackDeleteClicked(pos)
+            }
+            true // Consume the long click
+        }
+        holder.btnDeleteTrack?.tooltipText = context.getString(R.string.long_press_to_delete)
 
         val whiteColor = ContextCompat.getColor(context, R.color.colorWhite)
         val grayColorOriginal = ContextCompat.getColor(context, R.color.light_gray)

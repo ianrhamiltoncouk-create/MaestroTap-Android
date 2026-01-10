@@ -27,6 +27,9 @@ class ProVersionManager(
     private val _isProVersion = MutableStateFlow(false)
     val isProVersion: StateFlow<Boolean> = _isProVersion.asStateFlow()
 
+    // --- Developer override for testing ---
+    var forceFreeMode = false
+
     init {
         // Initialize the BillingClient
         billingClient = BillingClient.newBuilder(context)
@@ -42,6 +45,12 @@ class ProVersionManager(
     }
 
     fun checkProStatus() {
+        if (forceFreeMode) {
+            _isProVersion.value = false
+            Log.d(TAG, "Developer override: Forcing free mode.")
+            return
+        }
+
         externalScope.launch {
             val prefs = context.getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
             val hasPromo = prefs.getBoolean("is_pro_promo", false)

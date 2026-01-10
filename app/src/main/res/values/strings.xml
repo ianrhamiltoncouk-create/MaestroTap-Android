@@ -17,8 +17,8 @@
     <string name="clear_current_list">Clear Current List</string>
     <string name="add_files_to_staging">Add Files to Staging</string>
     <string name="create_new_playlist">Create New Playlist</string>
-    <string name="export_playlists">Export Playlists (Pro)</string>
-    <string name="import_playlists">Import Playlists (Pro)</string>
+    <string name="export_playlists">Export Playlists</string>
+    <string name="import_playlists">Import Playlists</string>
     <string name="upgrade_to_pro">Upgrade to Pro</string>
     <string name="fade_out">Fade Out</string>
     <string name="to_now_playing">Playing</string>
@@ -124,6 +124,9 @@
     <string name="delete_selection_toast">Deleted %1$d tracks.</string>
     <string name="delete_selection_confirmation">"Are you sure you want to delete %1$d selected tracks? This action is permanent."</string>
     <string name="privacy_policy" translatable="false">Privacy Policy</string>
+    <string name="pro">PRO</string>
+    <string name="long_press_to_delete">Long press to delete</string>
+    <string name="empty">Empty</string>
 
 
 </resources>

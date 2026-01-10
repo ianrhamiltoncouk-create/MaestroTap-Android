@@ -1,395 +1,422 @@
-<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="@color/dark_background"
-    android:padding="16dp"
-    tools:context=".MainActivity">
+    android:fillViewport="true">
 
     <LinearLayout
+        android:id="@+id/mainContentLayout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:layout_marginBottom="16dp">
-
-        <TextView
-            android:id="@+id/appTitle"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="@string/app_name"
-            android:textColor="@color/colorWhite"
-            android:textSize="24sp"
-            android:textStyle="bold" />
-
-        <ImageButton
-            android:id="@+id/btnSettings"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:src="@drawable/ic_language"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            app:tint="@color/colorWhite"
-            android:contentDescription="Switch Language" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:layout_marginBottom="16dp">
-
-        <TextView
-            android:id="@+id/tabControls"
-            style="@style/TabStyle"
-            android:text="@string/controls"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tabTracks"
-            style="@style/TabStyle"
-            android:text="@string/tracks" />
-
-        <TextView
-            android:id="@+id/varBtnAdd"
-            style="@style/TabStyle"
-            android:text="@string/add"
-            android:clickable="true"
-            android:focusable="true"/>
-
-        <TextView
-            android:id="@+id/tabPlaylists"
-            style="@style/TabStyle"
-            android:text="@string/playlists" />
-    </LinearLayout>
-
-    <RelativeLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="8dp">
-
-        <TextView
-            android:id="@+id/txtHeader"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/main"
-            android:textColor="@color/colorWhite"
-            android:textSize="20sp"
-            android:textStyle="bold"
-            android:clickable="true"
-            android:focusable="true"
-            android:drawablePadding="8dp"
-            app:drawableEndCompat="@android:drawable/arrow_down_float"
-            android:layout_centerVertical="true"
-            android:layout_alignParentStart="true"
-            android:layout_toStartOf="@+id/btnDeleteAllTracks"/>
-
-        <ImageButton
-            android:id="@+id/btnDeleteAllTracks"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:src="@drawable/ic_delete_red"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/delete_all_tracks"
-            android:layout_alignParentEnd="true"
-            android:layout_centerVertical="true"
-            android:visibility="gone"/>
-    </RelativeLayout>
-
-
-    <LinearLayout
-        android:id="@+id/multiSelectActionsLayout"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="end"
-        android:visibility="gone"
-        android:layout_marginBottom="8dp">
-
-        <ImageButton
-            android:id="@+id/btnQueueSelected"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:src="@drawable/ic_add_to_queue"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            app:tint="@color/colorWhite"
-            android:contentDescription="@string/add_to_queue" />
-
-        <ImageButton
-            android:id="@+id/btnPlaylistSelected"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:src="@drawable/ic_playlist_add"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            app:tint="@color/colorWhite"
-            android:contentDescription="@string/add_to_playlist" />
-
-        <ImageButton
-            android:id="@+id/btnDeleteSelected"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:src="@drawable/ic_delete_white"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/delete_selection_toast" />
-    </LinearLayout>
-
-    <androidx.constraintlayout.widget.ConstraintLayout
-        android:id="@+id/mainControlsContainer"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="16dp">
-
-        <TextView
-            android:id="@+id/txtStatus"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:text="@string/ready_press_play_to_start"
-            android:textColor="@color/light_gray"
-            android:textSize="16sp"
-            android:lineSpacingExtra="4dp"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toStartOf="@+id/btnPlayStopGroup"
-            android:layout_marginEnd="16dp"/>
+        android:orientation="vertical"
+        android:padding="16dp"
+        android:background="@color/dark_background"
+        tools:context=".MainActivity">
 
         <LinearLayout
-            android:id="@+id/btnPlayStopGroup"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:gravity="center_vertical"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintBottom_toBottomOf="parent">
+            android:layout_marginBottom="16dp">
 
-            <Button
-                android:id="@+id/btnToggle"
+            <TextView
+                android:id="@+id/appTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/play"
-                android:backgroundTint="@color/purple_button"
-                android:layout_marginEnd="8dp"/>
+                android:text="@string/app_name"
+                android:textColor="@color/colorWhite"
+                android:textSize="24sp"
+                android:textStyle="bold" />
 
-            <Button
-                android:id="@+id/btnStop"
+            <TextView
+                android:id="@+id/proLabel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/stop"
-                android:backgroundTint="@color/light_gray"
-                android:layout_marginEnd="8dp"/>
+                android:text="@string/pro"
+                android:textColor="@color/colorWhite"
+                android:background="@drawable/pro_label_background"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp"
+                android:layout_marginStart="8dp"
+                android:visibility="gone"
+                android:textStyle="bold"
+                android:textSize="12sp" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
 
             <ImageButton
-                android:id="@+id/btnGlobalRunThrough"
-                android:layout_width="40dp"
+                android:id="@+id/btnSettings"
+                android:layout_width="wrap_content"
                 android:layout_height="40dp"
-                android:src="@android:drawable/ic_media_next"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                app:tint="@color/light_gray"
-                android:contentDescription="@string/toggle_global_follow_on"
-                android:visibility="visible"/>
-
-            <ImageButton
-                android:id="@+id/btnSaveNowPlaying"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:src="@android:drawable/ic_menu_save"
+                android:src="@drawable/ic_language"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 app:tint="@color/colorWhite"
-                android:contentDescription="@string/save_now_playing_list"
-                android:visibility="gone"/>
+                android:contentDescription="Switch Language" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="16dp">
+
+            <TextView
+                android:id="@+id/tabControls"
+                style="@style/TabStyle"
+                android:text="@string/controls"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tabTracks"
+                style="@style/TabStyle"
+                android:text="@string/tracks" />
+
+            <TextView
+                android:id="@+id/varBtnAdd"
+                style="@style/TabStyle"
+                android:text="@string/add"
+                android:clickable="true"
+                android:focusable="true"/>
+
+            <TextView
+                android:id="@+id/tabPlaylists"
+                style="@style/TabStyle"
+                android:text="@string/playlists" />
+        </LinearLayout>
+
+        <RelativeLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp">
+
+            <TextView
+                android:id="@+id/txtHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/main"
+                android:textColor="@color/colorWhite"
+                android:textSize="20sp"
+                android:textStyle="bold"
+                android:clickable="true"
+                android:focusable="true"
+                android:drawablePadding="8dp"
+                app:drawableEndCompat="@android:drawable/arrow_down_float"
+                android:layout_centerVertical="true"
+                android:layout_alignParentStart="true"
+                android:layout_toStartOf="@+id/btnDeleteAllTracks"/>
 
             <ImageButton
-                android:id="@+id/btnClearList"
+                android:id="@+id/btnDeleteAllTracks"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:src="@drawable/ic_delete_red"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/delete_all_tracks"
+                android:layout_alignParentEnd="true"
+                android:layout_centerVertical="true"
+                android:visibility="gone"/>
+        </RelativeLayout>
+
+
+        <LinearLayout
+            android:id="@+id/multiSelectActionsLayout"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="end"
+            android:visibility="gone"
+            android:layout_marginBottom="8dp">
+
+            <ImageButton
+                android:id="@+id/btnQueueSelected"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:src="@drawable/ic_add_to_queue"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                app:tint="@color/colorWhite"
+                android:contentDescription="@string/add_to_queue" />
+
+            <ImageButton
+                android:id="@+id/btnPlaylistSelected"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:src="@drawable/ic_playlist_add"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                app:tint="@color/colorWhite"
+                android:contentDescription="@string/add_to_playlist" />
+
+            <ImageButton
+                android:id="@+id/btnDeleteSelected"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:src="@drawable/ic_delete_white"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/clear_current_list"
-                android:visibility="gone"/>
-
+                android:contentDescription="@string/delete_selection_toast" />
         </LinearLayout>
-    </androidx.constraintlayout.widget.ConstraintLayout>
 
-    <Button
-        android:id="@+id/btnAddFilesStaging"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/add_files_to_staging"
-        android:backgroundTint="@color/purple_button"
-        android:layout_marginTop="8dp"
-        android:layout_marginBottom="8dp"
-        android:visibility="gone" />
-
-    <Button
-        android:id="@+id/btnAddPlaylist"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/create_new_playlist"
-        android:backgroundTint="@color/purple_button"
-        android:layout_marginTop="8dp"
-        android:layout_marginBottom="8dp"
-        android:visibility="gone" />
-
-    <Button
-        android:id="@+id/btnExportPlaylists"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/export_playlists"
-        android:backgroundTint="@color/purple_button"
-        android:layout_marginTop="8dp"
-        android:layout_marginBottom="8dp"
-        android:visibility="gone" />
-
-    <Button
-        android:id="@+id/btnImportPlaylists"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/import_playlists"
-        android:backgroundTint="@color/purple_button"
-        android:layout_marginTop="8dp"
-        android:layout_marginBottom="8dp"
-        android:visibility="gone" />
-
-    <Button
-        android:id="@+id/btnGoPro"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/upgrade_to_pro"
-        android:backgroundTint="@color/green_button"
-        android:layout_marginTop="8dp"
-        android:layout_marginBottom="8dp"
-        android:visibility="gone" />
-
-    <LinearLayout
-        android:id="@+id/listContainer"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
-
-        <LinearLayout
-            android:id="@+id/minimizedListContainer"
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/mainControlsContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
+            android:layout_marginBottom="16dp">
+
+            <TextView
+                android:id="@+id/txtStatus"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:text="@string/ready_press_play_to_start"
+                android:textColor="@color/light_gray"
+                android:textSize="16sp"
+                android:lineSpacingExtra="4dp"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toStartOf="@+id/btnPlayStopGroup"
+                android:layout_marginEnd="16dp"/>
+
+            <LinearLayout
+                android:id="@+id/btnPlayStopGroup"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintBottom_toBottomOf="parent">
+
+                <Button
+                    android:id="@+id/btnToggle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/play"
+                    android:backgroundTint="@color/purple_button"
+                    android:layout_marginEnd="8dp"/>
+
+                <Button
+                    android:id="@+id/btnStop"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/stop"
+                    android:backgroundTint="@color/light_gray"
+                    android:layout_marginEnd="8dp"/>
+
+                <ImageButton
+                    android:id="@+id/btnGlobalRunThrough"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@android:drawable/ic_media_next"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    app:tint="@color/light_gray"
+                    android:contentDescription="@string/toggle_global_follow_on"
+                    android:visibility="visible"/>
+
+                <ImageButton
+                    android:id="@+id/btnSaveNowPlaying"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@android:drawable/ic_menu_save"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    app:tint="@color/colorWhite"
+                    android:contentDescription="@string/save_now_playing_list"
+                    android:visibility="gone"/>
+
+                <ImageButton
+                    android:id="@+id/btnClearList"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@drawable/ic_delete_white"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/clear_current_list"
+                    android:visibility="gone"/>
+
+            </LinearLayout>
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
+        <Button
+            android:id="@+id/btnAddFilesStaging"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/add_files_to_staging"
+            android:backgroundTint="@color/purple_button"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="8dp"
             android:visibility="gone" />
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/trackListRecyclerView"
+        <Button
+            android:id="@+id/btnAddPlaylist"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/create_new_playlist"
+            android:backgroundTint="@color/purple_button"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btnExportPlaylists"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/export_playlists"
+            android:backgroundTint="@color/purple_button"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btnImportPlaylists"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/import_playlists"
+            android:backgroundTint="@color/purple_button"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btnGoPro"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/upgrade_to_pro"
+            android:backgroundTint="@color/green_button"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/listContainer"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:overScrollMode="never"/>
-    </LinearLayout>
+            android:orientation="vertical">
 
-    <LinearLayout
-        android:id="@+id/fadeControlsLayout"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layout_marginTop="16dp">
+            <LinearLayout
+                android:id="@+id/minimizedListContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/fade_out"
-            android:textColor="@color/light_gray"/>
-
-        <SeekBar
-            android:id="@+id/seekBarFadeDuration"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:max="50"
-            android:progress="30"
-            android:layout_marginStart="8dp"
-            android:layout_marginEnd="8dp"/>
-
-        <TextView
-            android:id="@+id/textViewFadeDuration"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="3.0s"
-            android:textColor="@color/light_gray" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/stagingActionsLayout"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:gravity="center_horizontal"
-        android:visibility="gone"
-        android:layout_marginTop="8dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/add_tracks_staging"
-            android:textColor="@color/light_gray"
-            android:layout_marginBottom="4dp"/>
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/trackListRecyclerView"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:overScrollMode="never"/>
+        </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/fadeControlsLayout"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="16dp">
 
-            <Button
-                android:id="@+id/btnMoveStagingToMain"
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/fade_out"
+                android:textColor="@color/light_gray"/>
+
+            <SeekBar
+                android:id="@+id/seekBarFadeDuration"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="@string/to_now_playing"
-                android:backgroundTint="@color/purple_button"
-                android:singleLine="true" />
+                android:max="50"
+                android:progress="30"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="8dp"/>
 
-            <Button
-                android:id="@+id/btnMoveStagingToPlaylist"
-                android:layout_width="0dp"
+            <TextView
+                android:id="@+id/textViewFadeDuration"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/to_new_playlist"
-                android:backgroundTint="@color/purple_button"
-                android:singleLine="true" />
-
-            <Button
-                android:id="@+id/btnMoveStagingToAllTracks"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/save_to_tracks"
-                android:backgroundTint="@color/purple_button"
-                android:singleLine="true" />
+                android:text="3.0s"
+                android:textColor="@color/light_gray" />
         </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/stagingActionsLayout"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="center_horizontal"
+            android:visibility="gone"
+            android:layout_marginTop="8dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/add_tracks_staging"
+                android:textColor="@color/light_gray"
+                android:layout_marginBottom="4dp"/>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnMoveStagingToMain"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/to_now_playing"
+                    android:backgroundTint="@color/purple_button"
+                    android:singleLine="true" />
+
+                <Button
+                    android:id="@+id/btnMoveStagingToPlaylist"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/to_new_playlist"
+                    android:backgroundTint="@color/purple_button"
+                    android:singleLine="true" />
+
+                <Button
+                    android:id="@+id/btnMoveStagingToAllTracks"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/save_to_tracks"
+                    android:backgroundTint="@color/purple_button"
+                    android:singleLine="true" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btnLinkPlaylist"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/link_existing_playlist"
+            android:visibility="gone"
+            android:backgroundTint="@color/purple_button" />
+
+
+
+        <TextView
+            android:id="@+id/btnPrivacyPolicy"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/privacy_policy"
+            android:textColor="@color/light_gray"
+            android:textSize="12sp"
+            android:layout_gravity="center_horizontal"
+            android:padding="8dp"
+            android:layout_marginTop="16dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:background="?attr/selectableItemBackground"
+            android:visibility="gone" />
+
     </LinearLayout>
-
-    <Button
-        android:id="@+id/btnLinkPlaylist"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/link_existing_playlist"
-        android:visibility="gone"
-        android:backgroundTint="@color/purple_button" />
-
-
-
-    <TextView
-        android:id="@+id/btnPrivacyPolicy"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="@string/privacy_policy"
-        android:textColor="@color/light_gray"
-        android:textSize="12sp"
-        android:layout_gravity="center_horizontal"
-        android:padding="8dp"
-        android:layout_marginTop="16dp"
-        android:clickable="true"
-        android:focusable="true"
-        android:background="?attr/selectableItemBackground"
-        android:visibility="gone" />
-
-</LinearLayout>
+</ScrollView>

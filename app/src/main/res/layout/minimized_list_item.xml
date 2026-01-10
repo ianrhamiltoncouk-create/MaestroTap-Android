@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="horizontal"
+    android:orientation="vertical"
     android:padding="12dp"
     android:layout_marginBottom="8dp"
     android:gravity="center_vertical"
@@ -13,9 +13,8 @@
 
     <LinearLayout
         android:id="@+id/minimizedInfoContainer"
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
         android:orientation="vertical"
         android:clickable="true"
         android:focusable="true">
@@ -53,4 +52,5 @@
         android:layout_height="wrap_content"
         android:text="@string/switch_string"
         android:backgroundTint="@color/purple_button"
-        android:visibility="gone"/> </LinearLayout>
+        android:visibility="gone"/>
+</LinearLayout>
