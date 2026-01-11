@@ -178,7 +178,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         })
     }
 
-    private fun connectFlicButton(button: Flic2Button) {
+    fun connectFlicButton(button: Flic2Button) {
         Log.d("Flic2", "Connecting to Flic button: ${button.name}")
         button.connect()
 

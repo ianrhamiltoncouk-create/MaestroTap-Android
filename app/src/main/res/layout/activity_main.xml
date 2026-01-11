@@ -249,6 +249,58 @@
             android:layout_marginBottom="8dp"
             android:visibility="gone" />
 
+        <LinearLayout
+            android:id="@+id/stagingActionsLayout"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="center_horizontal"
+            android:visibility="gone"
+            android:layout_marginTop="8dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/add_tracks_staging"
+                android:textColor="@color/light_gray"
+                android:layout_marginBottom="4dp"/>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnMoveStagingToMain"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/to_now_playing"
+                    android:backgroundTint="@color/purple_button"
+                    android:singleLine="true"
+                    android:layout_marginEnd="8dp" />
+
+                <Button
+                    android:id="@+id/btnMoveStagingToPlaylist"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/to_new_playlist"
+                    android:backgroundTint="@color/purple_button"
+                    android:singleLine="true"
+                    android:layout_marginEnd="8dp" />
+
+                <Button
+                    android:id="@+id/btnMoveStagingToAllTracks"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/save_to_tracks"
+                    android:backgroundTint="@color/purple_button"
+                    android:singleLine="true" />
+            </LinearLayout>
+        </LinearLayout>
+
         <Button
             android:id="@+id/btnAddPlaylist"
             android:layout_width="match_parent"
@@ -343,56 +395,6 @@
                 android:textColor="@color/light_gray" />
         </LinearLayout>
 
-        <LinearLayout
-            android:id="@+id/stagingActionsLayout"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:gravity="center_horizontal"
-            android:visibility="gone"
-            android:layout_marginTop="8dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/add_tracks_staging"
-                android:textColor="@color/light_gray"
-                android:layout_marginBottom="4dp"/>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/btnMoveStagingToMain"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/to_now_playing"
-                    android:backgroundTint="@color/purple_button"
-                    android:singleLine="true" />
-
-                <Button
-                    android:id="@+id/btnMoveStagingToPlaylist"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/to_new_playlist"
-                    android:backgroundTint="@color/purple_button"
-                    android:singleLine="true" />
-
-                <Button
-                    android:id="@+id/btnMoveStagingToAllTracks"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/save_to_tracks"
-                    android:backgroundTint="@color/purple_button"
-                    android:singleLine="true" />
-            </LinearLayout>
-        </LinearLayout>
-
         <Button
             android:id="@+id/btnLinkPlaylist"
             android:layout_width="match_parent"
@@ -400,8 +402,6 @@
             android:text="@string/link_existing_playlist"
             android:visibility="gone"
             android:backgroundTint="@color/purple_button" />
-
-
 
         <TextView
             android:id="@+id/btnPrivacyPolicy"
