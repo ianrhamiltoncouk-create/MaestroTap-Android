@@ -78,7 +78,8 @@
     <string name="clear_list">Clear List</string>
     <string name="list_already_empty">"%1$s is already empty."</string>
     <string name="can_only_clear_main_playing_list">Can only clear the main playing list.</string>
-    <string name="clear_list_confirmation">"Are you sure you want to remove all tracks from '%1$s'?"</string>
+    <string name="clear_now_playing">Clear Now Playing</string>
+    <string name="clear_now_playing_confirmation">Are you sure you want to clear all tracks from the Now Playing list? This action cannot be undone.</string>
     <string name="clear">Clear</string>
     <string name="remove_list_title">Remove List</string>
     <string name="remove_list_confirmation">"Are you sure you want to remove '%1$s' from the queue?"</string>
@@ -127,6 +128,8 @@
     <string name="pro">PRO</string>
     <string name="long_press_to_delete">Long press to delete</string>
     <string name="empty">Empty</string>
+    <string name="reset_timer">Reset Timer</string>
+    <string name="pro_feature_timer">Timer is a Pro feature.</string>
 
 
 </resources>

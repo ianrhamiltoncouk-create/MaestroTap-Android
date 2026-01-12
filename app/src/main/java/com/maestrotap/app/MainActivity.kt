@@ -26,6 +26,7 @@ import androidx.localbroadcastmanager.content.LocalBroadcastManager // FIX: Impo
 import android.util.Log
 import android.view.LayoutInflater // Added import
 import android.view.View
+import android.view.MotionEvent
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -212,6 +213,9 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     private var viewingPlaylist: Playlist? = null
     private var isSwitchArmed = false
     private var isMultiSelectMode = false
+    private var isUserInteracting = false
+    private var sessionTimeSeconds: Long = 0
+    private var isSessionTimerRunning: Boolean = false
     // ---------------------
 
     // --- System & Helpers ---
@@ -221,6 +225,46 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
     private fun hasBluetoothLE(): Boolean {
         return packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)
+    }
+
+    private val sessionTimerHandler = Handler(Looper.getMainLooper())
+    private val sessionTimerRunnable = object : Runnable {
+        override fun run() {
+            sessionTimeSeconds++
+            val hours = sessionTimeSeconds / 3600
+            val minutes = (sessionTimeSeconds % 3600) / 60
+            val seconds = sessionTimeSeconds % 60
+            binding.sessionTimer.text = String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
+            sessionTimerHandler.postDelayed(this, 1000)
+        }
+    }
+
+    private fun startSessionTimer() {
+        if (!isProUser) {
+            return
+        }
+        if (!isSessionTimerRunning) {
+            binding.sessionTimer.visibility = View.VISIBLE
+            binding.btnResetTimer.visibility = View.VISIBLE
+            isSessionTimerRunning = true
+            sessionTimerHandler.post(sessionTimerRunnable)
+        }
+    }
+
+    private fun stopSessionTimer() {
+        isSessionTimerRunning = false
+        sessionTimerHandler.removeCallbacks(sessionTimerRunnable)
+    }
+
+    private fun resetSessionTimer() {
+        if (!isProUser) {
+            return
+        }
+        stopSessionTimer()
+        sessionTimeSeconds = 0
+        binding.sessionTimer.text = "00:00:00"
+        binding.sessionTimer.visibility = View.GONE
+        binding.btnResetTimer.visibility = View.GONE
     }
     // -----------------------
 
@@ -282,8 +326,13 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 }
                 if (newState == PlaybackStateCompat.STATE_PLAYING) {
                     binding.btnToggle.text = getString(R.string.pause)
+                    startSessionTimer()
                 } else {
                     binding.btnToggle.text = getString(R.string.play)
+                }
+
+                if (newState == PlaybackStateCompat.STATE_STOPPED) {
+                    stopSessionTimer()
                 }
             }
         }
@@ -292,30 +341,34 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
     private val updateUIRunnable = object : Runnable {
         override fun run() {
-            if (activeTab == binding.tabControls && activeLists.isNotEmpty() && ::trackListAdapter.isInitialized) {
-                val currentList = activeLists[0].tracks
-                if (currentList.isNotEmpty()) {
-                    val serviceCurrentIndex: Int = prefs.getInt("current_track_index", 0)
-                    val newPosition: Long = prefs.getLong("current_playback_pos_ms", 0L)
+            if (activeTab == binding.tabControls && activeLists.isNotEmpty() && ::trackListAdapter.isInitialized && !isUserInteracting) {
+                if (binding.trackListRecyclerView.scrollState == RecyclerView.SCROLL_STATE_IDLE) {
+                    val currentList = activeLists[0].tracks
+                    if (currentList.isNotEmpty()) {
+                        val serviceCurrentIndex: Int = prefs.getInt("current_track_index", 0)
+                        val newPosition: Long = prefs.getLong("current_playback_pos_ms", 0L)
 
-                    val currentState = prefs.getInt("current_playback_state", PlaybackStateCompat.STATE_PAUSED)
-                    if(::trackListAdapter.isInitialized) {
-                        trackListAdapter.updatePlaybackState(currentState)
-                    }
-                    if (currentState == PlaybackStateCompat.STATE_PLAYING) {
-                        binding.btnToggle.text = getString(R.string.pause)
-                    } else {
-                        binding.btnToggle.text = getString(R.string.play)
-                    }
-
-                    if (serviceCurrentIndex != currentTrackIndex && serviceCurrentIndex >= 0 && serviceCurrentIndex < currentList.size) {
-                        currentTrackIndex = serviceCurrentIndex
-                        if(currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
-                            trackListAdapter.updateCurrentIndex(currentTrackIndex)
+                        val currentState = prefs.getInt("current_playback_state", PlaybackStateCompat.STATE_PAUSED)
+                        if (::trackListAdapter.isInitialized) {
+                            trackListAdapter.updatePlaybackState(currentState)
                         }
-                    }
-                    if(currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
-                        trackListAdapter.updatePlaybackPosition(newPosition)
+                        if (currentState == PlaybackStateCompat.STATE_PLAYING) {
+                            binding.btnToggle.text = getString(R.string.pause)
+                        } else {
+                            binding.btnToggle.text = getString(R.string.play)
+                        }
+
+                        if (serviceCurrentIndex != currentTrackIndex && serviceCurrentIndex >= 0 && serviceCurrentIndex < currentList.size) {
+                            currentTrackIndex = serviceCurrentIndex
+                            if (currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
+                                trackListAdapter.updateCurrentIndex(currentTrackIndex)
+                                val layoutManager = binding.trackListRecyclerView.layoutManager as LinearLayoutManager
+                                layoutManager.scrollToPositionWithOffset(currentTrackIndex, 0)
+                            }
+                        }
+                        if (currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
+                            trackListAdapter.updatePlaybackPosition(newPosition)
+                        }
                     }
                 }
             }
@@ -405,12 +458,12 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        val initialPaddingLeft = binding.mainContentLayout.paddingLeft
-        val initialPaddingTop = binding.mainContentLayout.paddingTop
-        val initialPaddingRight = binding.mainContentLayout.paddingRight
-        val initialPaddingBottom = binding.mainContentLayout.paddingBottom
+        val initialPaddingLeft = binding.rootLayout.paddingLeft
+        val initialPaddingTop = binding.rootLayout.paddingTop
+        val initialPaddingRight = binding.rootLayout.paddingRight
+        val initialPaddingBottom = binding.rootLayout.paddingBottom
 
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.mainContentLayout) { view, insets ->
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.rootLayout) { view, insets ->
             val systemBars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
             view.setPadding(
                 initialPaddingLeft + systemBars.left,
@@ -434,11 +487,24 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         }
 
         try {
+            resetSessionTimer()
             fadeDurationSeconds = prefs.getFloat("fade_duration_s", 3.0f)
             binding.seekBarFadeDuration.progress = (fadeDurationSeconds * 10).toInt()
             binding.textViewFadeDuration.text = String.format(Locale.US, "%.1fs", fadeDurationSeconds)
 
             binding.trackListRecyclerView.layoutManager = LinearLayoutManager(this)
+
+            binding.trackListRecyclerView.addOnItemTouchListener(object : RecyclerView.OnItemTouchListener {
+                override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+                    when (e.action) {
+                        MotionEvent.ACTION_DOWN -> isUserInteracting = true
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> isUserInteracting = false
+                    }
+                    return false
+                }
+                override fun onTouchEvent(rv: RecyclerView, e: MotionEvent) {}
+                override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {}
+            })
             loadInitialData()
 
             trackListAdapter = TrackListAdapter(mutableListOf(), -1, this).apply {
@@ -494,6 +560,14 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
             binding.btnPrivacyPolicy.setOnClickListener {
                 showPrivacyPolicyDialog()
+            }
+
+            binding.btnResetTimer.setOnClickListener { 
+                if (isProUser) {
+                    resetSessionTimer()
+                } else {
+                    Toast.makeText(this, getString(R.string.pro_feature_timer), Toast.LENGTH_SHORT).show()
+                }
             }
 
             binding.btnToggle.setOnClickListener {
@@ -603,6 +677,8 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                     isProUser = it
                     Log.d("MainActivity", "Pro Status Updated: $isProUser")
                     binding.proLabel.isVisible = isProUser
+                    binding.sessionTimer.isVisible = isProUser
+                    binding.btnResetTimer.isVisible = isProUser
 
                     // Force a refresh of the current tab's UI to show/hide pro features
                     activeTab?.let { currentTab ->
@@ -1125,6 +1201,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
     // --- PlaylistActionListener Implementation ---
     override fun onLoadPlaylistClicked(playlist: Playlist) {
+        resetSessionTimer()
         Log.d("MainActivity", "Load playlist: ${playlist.name}")
         val tracksToPlay = playlist.trackUris.mapNotNull { uri ->
             allSavedTracks.firstOrNull { it.uri == uri }
@@ -1539,7 +1616,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
 
         Log.d("MainActivity", "Switching PLAYING list to the list currently at index $targetIndex")
-
+        resetSessionTimer() // Reset timer when switching lists
         startMusicService(MusicService.ACTION_PAUSE)
 
         val listToMove : LoadedListInfo = activeLists.removeAt(targetIndex)
@@ -2222,24 +2299,20 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
     // --- Clear List Button Logic ---
     private fun showClearListConfirmation() {
-        if (activeTab != binding.tabControls || currentActiveListIndex !in activeLists.indices) return
-
-        val listToClear = activeLists[currentActiveListIndex]
-        if (listToClear.tracks.isEmpty()) {
-            Toast.makeText(this, getString(R.string.list_already_empty, listToClear.name), Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        if (currentActiveListIndex != 0) {
-            Toast.makeText(this, getString(R.string.can_only_clear_main_playing_list), Toast.LENGTH_SHORT).show()
-            return
-        }
-
         AlertDialog.Builder(this)
-            .setTitle(getString(R.string.clear_list))
-            .setMessage(getString(R.string.clear_list_confirmation, listToClear.name))
+            .setTitle(getString(R.string.clear_now_playing))
+            .setMessage(getString(R.string.clear_now_playing_confirmation))
             .setPositiveButton(getString(R.string.clear)) { _, _ ->
-                clearActiveList(currentActiveListIndex)
+                if (activeLists.isNotEmpty() && currentActiveListIndex == 0) {
+                    activeLists[0].tracks.clear()
+                    currentTrackIndex = -1
+                    saveActiveListsState(activeLists, currentActiveListIndex)
+                    trackListAdapter.notifyDataSetChanged()
+                    startMusicService(MusicService.ACTION_STOP)
+                    updateHeaderText()
+                    binding.txtStatus.text = "(Empty)"
+                    resetSessionTimer() // Reset the timer when the list is cleared
+                }
             }
             .setNegativeButton(getString(R.string.cancel), null)
             .show()

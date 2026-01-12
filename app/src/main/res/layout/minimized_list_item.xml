@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical"
+    android:orientation="horizontal"
     android:padding="12dp"
     android:layout_marginBottom="8dp"
     android:gravity="center_vertical"
@@ -13,8 +13,9 @@
 
     <LinearLayout
         android:id="@+id/minimizedInfoContainer"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_weight="1"
         android:orientation="vertical"
         android:clickable="true"
         android:focusable="true">
@@ -26,14 +27,18 @@
             android:textColor="@color/colorWhite"
             android:textSize="16sp"
             android:textStyle="bold"
-            android:text="@string/playlist_name"/>
+            android:text="@string/playlist_name"
+            android:singleLine="true"
+            android:ellipsize="end"/>
 
         <TextView
             android:id="@+id/minimizedListStatus"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textColor="@color/light_gray"
-            android:text="(0 tracks)"/>
+            android:text="(0 tracks)"
+            android:singleLine="true"
+            android:ellipsize="end"/>
     </LinearLayout>
 
     <ImageButton

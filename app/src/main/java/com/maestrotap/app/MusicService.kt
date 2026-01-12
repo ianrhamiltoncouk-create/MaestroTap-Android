@@ -724,11 +724,19 @@ class MusicService : Service() {
         if (playlistUris.isEmpty()) return;
         isSwitchArmed = false
         updateSwitchArmedStateInPrefs(false)
-        stopInternal();
-        advanceIndex(+1);
+
+        player?.pause()
+        releasePlayer() // Release player to re-create it fresh for next track if needed
+
+        if (!advanceIndex(+1)) {
+            stopInternal() // No next track, stop playback.
+            return
+        }
+
         isPrepared = false;
         updateCurrentIndexInPrefs();
         loadPropertiesForCurrentIndex();
+
         if (autoStart) {
             playInternal(false)
         } else {
@@ -742,11 +750,19 @@ class MusicService : Service() {
         if (playlistUris.isEmpty()) return;
         isSwitchArmed = false
         updateSwitchArmedStateInPrefs(false)
-        stopInternal();
-        advanceIndex(-1);
+
+        player?.pause()
+        releasePlayer() // Release player to re-create it fresh for previous track if needed
+
+        if (!advanceIndex(-1)) {
+            stopInternal(); // No previous track, stop playback.
+            return
+        }
+
         isPrepared = false;
         updateCurrentIndexInPrefs();
         loadPropertiesForCurrentIndex();
+
         if (autoStart) {
             playInternal(false)
         } else {
@@ -789,7 +805,21 @@ class MusicService : Service() {
         isGlobalRunThroughEnabled = p.getBoolean("is_global_run_through", false)
         loadPropertiesForCurrentIndex()
     }
-    private fun advanceIndex(delta: Int) { if (playlistUris.isEmpty()) return; currentIndex = (currentIndex + delta).mod(playlistUris.size); Log.d(TAG, "Index adv $delta to $currentIndex") }
+    private fun advanceIndex(delta: Int): Boolean {
+        if (playlistUris.isEmpty()) {
+            Log.d(TAG, "Advance failed: Playlist empty."); return false
+        }
+
+        val newIndex = currentIndex + delta
+        return if (newIndex >= 0 && newIndex < playlistUris.size) {
+            currentIndex = newIndex
+            Log.d(TAG, "Index advanced $delta to $currentIndex")
+            true
+        } else {
+            Log.d(TAG, "Index advance $delta failed (OOB: $newIndex for size ${playlistUris.size}). Current: $currentIndex")
+            false // Could not advance within bounds
+        }
+    }
     private fun toggle() {
         Log.d(TAG, "toggle");
         cancelFade();
