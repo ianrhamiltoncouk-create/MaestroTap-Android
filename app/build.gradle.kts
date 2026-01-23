@@ -11,8 +11,8 @@ android {
         applicationId = "com.maestrotap.app" // Ensure this matches your package name
         minSdk = 26 // <-- Updated value to fix adaptive icon error
         targetSdk = 35 // Or your target SDK version
-        versionCode = 19
-        versionName = "1.0.12"
+        versionCode = 21
+        versionName = "1.0.14"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -87,7 +87,8 @@ dependencies {
     implementation("org.json:json:20231013") // Or latest version
 
     // Google Play Billing Library
-    implementation("com.android.billingclient:billing-ktx:6.2.1")
+    implementation("com.android.billingclient:billing:8.3.0")
+    implementation("com.android.billingclient:billing-ktx:8.3.0")
 
     // For enableEdgeToEdge()
     implementation("androidx.activity:activity-ktx:1.9.0")
