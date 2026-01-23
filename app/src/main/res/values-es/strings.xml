@@ -80,7 +80,8 @@
     <string name="clear_list">Limpiar lista</string>
     <string name="list_already_empty">"%1$s ya está vacía."</string>
     <string name="can_only_clear_main_playing_list">Solo se puede limpiar la lista de reproducción principal.</string>
-    <string name="clear_list_confirmation">"¿Estás seguro de que quieres eliminar todas las pistas de '%1$s'?"</string>
+    <string name="clear_now_playing">Limpiar reproducción actual</string>
+    <string name="clear_now_playing_confirmation">"¿Estás seguro de que quieres borrar todas las pistas de la lista 'Reproduciendo ahora'? Esta acción no se puede deshacer."</string>
     <string name="clear">Limpiar</string>
     <string name="remove_list_title">Eliminar lista</string>
     <string name="remove_list_confirmation">"¿Estás seguro de que quieres eliminar '%1$s' de la cola?"</string>

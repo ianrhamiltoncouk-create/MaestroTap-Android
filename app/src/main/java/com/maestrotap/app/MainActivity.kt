@@ -458,22 +458,6 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        val initialPaddingLeft = binding.rootLayout.paddingLeft
-        val initialPaddingTop = binding.rootLayout.paddingTop
-        val initialPaddingRight = binding.rootLayout.paddingRight
-        val initialPaddingBottom = binding.rootLayout.paddingBottom
-
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.rootLayout) { view, insets ->
-            val systemBars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            view.setPadding(
-                initialPaddingLeft + systemBars.left,
-                initialPaddingTop + systemBars.top,
-                initialPaddingRight + systemBars.right,
-                initialPaddingBottom + systemBars.bottom
-            )
-            insets
-        }
-
         if (hasBluetoothLE()) {
             try {
                 Flic2Manager.initAndGetInstance(this, Handler(Looper.getMainLooper()))
@@ -1077,7 +1061,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
             if (::trackListAdapter.isInitialized && !activeLists[0].isMinimized) trackListAdapter.updateCurrentIndex(currentTrackIndex)
             // --- FIX 2 ---
-            if(activeTab == binding.tabControls) binding.txtStatus.text = "(${currentList.size})\ntracks"
+            if(activeTab == binding.tabControls) binding.txtStatus.text = "(${currentList.size} tracks)"
             updateMinimizeHeaderState(0)
             if (activeTab == binding.tabControls && currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
                 updateGlobalRunThroughButtonState(activeLists[0].tracks.all { it.runThrough })
@@ -1153,7 +1137,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             val joinedUris = targetListInfo.tracks.joinToString(";") { it.uri.toString() }
             startMusicService(MusicService.ACTION_SET_PLAYLIST, joinedUris)
             // --- FIX 3 ---
-            if (activeTab == binding.tabControls && !targetListInfo.isMinimized) binding.txtStatus.text = "(${targetListInfo.tracks.size})\ntracks"
+            if (activeTab == binding.tabControls && !targetListInfo.isMinimized) binding.txtStatus.text = "(${targetListInfo.tracks.size} tracks)"
             updateMinimizeHeaderState(0)
 
             if (activeTab == binding.tabControls && currentActiveListIndex == 0 && !targetListInfo.isMinimized) {
@@ -1500,7 +1484,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             binding.minimizedListContainer.isVisible = activeLists.size > 1
             binding.minimizedListContainer.removeAllViews()
             // --- FIX 4 ---
-            binding.txtStatus.text = "(${currentListInfo.tracks.size})\ntracks"
+            binding.txtStatus.text = "(${currentListInfo.tracks.size} tracks)"
             binding.btnLinkPlaylist.isVisible = false
 
             var hasOtherMinimized = false
