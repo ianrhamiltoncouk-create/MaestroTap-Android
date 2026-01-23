@@ -458,6 +458,22 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        val initialPaddingLeft = binding.rootLayout.paddingLeft
+        val initialPaddingTop = binding.rootLayout.paddingTop
+        val initialPaddingRight = binding.rootLayout.paddingRight
+        val initialPaddingBottom = binding.rootLayout.paddingBottom
+
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.rootLayout) { view, insets ->
+            val systemBars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            view.setPadding(
+                initialPaddingLeft + systemBars.left,
+                initialPaddingTop + systemBars.top,
+                initialPaddingRight + systemBars.right,
+                initialPaddingBottom + systemBars.bottom
+            )
+            insets
+        }
+
         if (hasBluetoothLE()) {
             try {
                 Flic2Manager.initAndGetInstance(this, Handler(Looper.getMainLooper()))
