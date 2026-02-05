@@ -112,7 +112,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == PERMISSION_REQUEST_CODE) {
             if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
-                startFlicScan()
+                performFlicScan()
             } else {
                 Toast.makeText(this, "Permissions required to scan for Flic buttons", Toast.LENGTH_SHORT).show()
             }
@@ -120,6 +120,14 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     }
 
     private fun startFlicScan() {
+        if (hasPermissions()) {
+            performFlicScan()
+        } else {
+            requestPermissions()
+        }
+    }
+
+    private fun performFlicScan() {
         binding.txtStatus.text = "Scanning for Flic..."
         Log.d("Flic2", "Starting Flic scan...")
         Flic2Manager.getInstance().startScan(object : Flic2ScanCallback {
@@ -689,10 +697,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
             setActiveTab(binding.tabControls)
 
-            val buttons = Flic2Manager.getInstance().buttons
-            for (button in buttons) {
-                connectFlicButton(button)
-            }
+
 
             if (savedInstanceState == null) {
                 if (activeLists.isNotEmpty() && activeLists[0].tracks.isNotEmpty()){
