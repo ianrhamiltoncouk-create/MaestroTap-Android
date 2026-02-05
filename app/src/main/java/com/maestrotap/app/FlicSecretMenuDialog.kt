@@ -244,43 +244,7 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
 
-        private fun hasPermissions(): Boolean {
-
-
-
-            val requiredPermissions = if (Build.VERSION.SDK_INT >= 33) { // TIRAMISU for POST_NOTIFICATIONS
-
-
-
-                arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.POST_NOTIFICATIONS)
-
-
-
-            } else if (Build.VERSION.SDK_INT >= 31) { // ANDROID 12
-
-
-
-                arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.ACCESS_FINE_LOCATION)
-
-
-
-            } else {
-
-
-
-                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-
-
-
-            }
-
-
-
-            return requiredPermissions.all { ContextCompat.checkSelfPermission(requireContext(), it) == PackageManager.PERMISSION_GRANTED }
-
-
-
-        }
+                private fun hasPermissions(): Boolean {
 
 
 
@@ -288,43 +252,111 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
 
-        private fun requestPermissions() {
+                    return if (Build.VERSION.SDK_INT >= 31) {
 
 
 
-            val requiredPermissions = if (Build.VERSION.SDK_INT >= 33) {
+    
 
 
 
-                arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS)
+                        ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
 
 
 
-            } else if (Build.VERSION.SDK_INT >= 31) {
+    
 
 
 
-                arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                        ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
 
 
-            } else {
+    
 
 
 
-                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                    } else {
 
 
 
-            }
+    
 
 
 
-            requestPermissionLauncher.launch(requiredPermissions)
+                        ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
 
 
-        }
+    
+
+
+
+                    }
+
+
+
+    
+
+
+
+                }
+
+
+
+    
+
+
+
+                    private fun requestPermissions() {
+
+
+
+    
+
+
+
+                        if (Build.VERSION.SDK_INT >= 31) {
+
+
+
+    
+
+
+
+                            requestPermissionLauncher.launch(arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT))
+
+
+
+    
+
+
+
+                        } else {
+
+
+
+    
+
+
+
+                            requestPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION))
+
+
+
+    
+
+
+
+                        }
+
+
+
+    
+
+
+
+                    }
 
 
 

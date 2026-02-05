@@ -701,7 +701,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
             if (savedInstanceState == null) {
                 if (activeLists.isNotEmpty() && activeLists[0].tracks.isNotEmpty()){
-                    loadListAtIndexToService(0, false)
+                    loadListAtIndexToService(0, true) // Prepare the first track
                     startMusicService(MusicService.ACTION_INIT)
                 } else {
                     startMusicService(MusicService.ACTION_INIT)

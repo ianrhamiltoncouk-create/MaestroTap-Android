@@ -11,8 +11,8 @@ android {
         applicationId = "com.maestrotap.app" // Ensure this matches your package name
         minSdk = 26 // <-- Updated value to fix adaptive icon error
         targetSdk = 35 // Or your target SDK version
-        versionCode = 23
-        versionName = "1.0.16"
+        versionCode = 24
+        versionName = "1.0.17"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -67,7 +67,7 @@ android {
 
 dependencies {
 
-    implementation(files("libs/flic2lib-android-1.1.0.aar"))
+    implementation("com.github.50ButtonsEach:flic2lib-android:2.0.1")
     implementation("androidx.core:core-ktx:1.12.0") // Example core library
     implementation("androidx.appcompat:appcompat:1.6.1") // Example appcompat library
     implementation("androidx.constraintlayout:constraintlayout:2.1.4") // Example layout library
