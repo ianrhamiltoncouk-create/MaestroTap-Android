@@ -60,7 +60,6 @@ import android.content.BroadcastReceiver // Import BroadcastReceiver
 import android.view.WindowManager
 import com.maestrotap.app.databinding.ActivityMainBinding
 
-// Correctly implement PlaylistActionListener
 class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionListener, TrackMoveListener {
 
     private lateinit var binding: ActivityMainBinding
@@ -462,7 +461,6 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        loadLocale()
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -492,6 +490,18 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         } else {
             Log.w("MainActivity", "Device does not support Bluetooth LE. Flic2Manager will not be initialized.")
             Toast.makeText(this, "This device does not support Bluetooth Low Energy. Flic buttons will not work.", Toast.LENGTH_LONG).show()
+        }
+
+        val isFirstRun = prefs.getBoolean("isFirstRun", true)
+        if (isFirstRun) {
+            AlertDialog.Builder(this)
+                .setTitle("Flic Controls Setup")
+                .setMessage("Play media once to enable Flic media controls.\nReproduce contenido multimedia una vez para activar los controles multimedia de Flic.")
+                .setPositiveButton(android.R.string.ok) { dialog, _ ->
+                    dialog.dismiss()
+                }
+                .show()
+            prefs.edit().putBoolean("isFirstRun", false).apply()
         }
 
         try {
@@ -2220,16 +2230,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     }
 
     @Suppress("DEPRECATION")
-    private fun loadLocale() {
-        val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
-        val language = prefs.getString("language", "en") // Default to English
-        val locale = Locale(language ?: "en")
-        Locale.setDefault(locale)
-        val resources = resources
-        val configuration = resources.configuration
-        configuration.setLocale(locale)
-        resources.updateConfiguration(configuration, resources.displayMetrics)
-    }
+
 
 
     private fun addTracksToPlaylistAndClearStaging(tracks: List<Track>, playlist: Playlist) {

@@ -36,23 +36,7 @@ class SettingsDialog : DialogFragment() {
         }
     }
 
-    private fun showLanguageDialog() {
-        val languages = arrayOf("English", "Español")
-        AlertDialog.Builder(requireContext())
-            .setTitle(getString(R.string.select_language))
-            .setItems(languages) { dialog, which ->
-                val languageCode = when (which) {
-                    0 -> "en"
-                    1 -> "es"
-                    else -> "en"
-                }
-                (activity as? MainActivity)?.setLocale(languageCode)
-                dialog.dismiss()
-                dismiss() // Dismiss the settings dialog as well
-            }
-            .setNegativeButton(getString(R.string.cancel), null)
-            .show()
-    }
+
 
     override fun onDestroyView() {
         super.onDestroyView()

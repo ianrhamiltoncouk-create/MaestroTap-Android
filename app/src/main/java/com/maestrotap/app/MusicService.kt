@@ -636,7 +636,6 @@ class MusicService : Service() {
         isPrepared = false
         isSwitchArmed = false
         updateSwitchArmedStateInPrefs(false)
-        session.isActive = false // Release control of media buttons
         abandonFocus(); updatePlaybackState(PlaybackStateCompat.STATE_STOPPED); startForeground(NOTIF_ID, buildNotification())
     }
 
