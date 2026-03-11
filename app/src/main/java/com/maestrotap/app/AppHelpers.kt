@@ -18,11 +18,15 @@ data class Track(
     var runThrough: Boolean = false,
     var durationMs: Long = 0, // Keep duration here
     var pauseAndHold: Boolean = false,
-    var volume: Float = 1.0f, // <-- Added this property
-    var isSelected: Boolean = false
+    var volume: Float = 1.0f,
+    var isSelected: Boolean = false,
+    var pairedSfxUri: String? = null,
+    var pairedSfxName: String? = null,
+    val id: String = java.util.UUID.randomUUID().toString()
 ) {
     fun toJson(): JSONObject {
         return JSONObject().apply {
+            put("id", id)
             put("uri", uri.toString())
             put("title", title)
             put("startMs", startMs)
@@ -31,27 +35,32 @@ data class Track(
             put("runThrough", runThrough)
             put("durationMs", durationMs) // Save duration
             put("pauseAndHold", pauseAndHold)
-            put("volume", volume) // <-- Added this for saving
+            put("volume", volume)
+            putOpt("pairedSfxUri", pairedSfxUri)
+            putOpt("pairedSfxName", pairedSfxName)
         }
     }
 
     companion object {
         fun fromJson(json: JSONObject, context: Context): Track? {
             return try {
-                val uri = Uri.parse(json.getString("uri"))
+                val uriStr = json.getString("uri")
+                val uri = Uri.parse(uriStr)
                 Track(
                     uri = uri,
-                    title = json.optString("title", "Track"),
+                    title = json.optString("title", context.getUriLabel(uri)),
                     startMs = json.optLong("startMs", 0),
                     endMs = if (json.has("endMs")) json.getLong("endMs") else null,
                     isLooping = json.optBoolean("isLooping", false),
                     runThrough = json.optBoolean("runThrough", false),
-                    durationMs = json.optLong("durationMs", 0), // Load duration
+                    durationMs = json.optLong("durationMs", 0),
                     pauseAndHold = json.optBoolean("pauseAndHold", false),
-                    volume = json.optDouble("volume", 1.0).toFloat() // <-- Added this for loading
+                    volume = json.optDouble("volume", 1.0).toFloat(),
+                    pairedSfxUri = if (json.has("pairedSfxUri")) json.getString("pairedSfxUri") else null,
+                    pairedSfxName = if (json.has("pairedSfxName")) json.getString("pairedSfxName") else null,
+                    id = json.optString("id", java.util.UUID.randomUUID().toString())
                 )
             } catch (e: Exception) {
-                Log.e("AppHelpers", "Failed to parse Track from JSON: $json", e)
                 null
             }
         }
@@ -135,7 +144,8 @@ fun Context.saveActiveListsState(activeLists: List<LoadedListInfo>, currentDispl
             name = listInfo.name,
             isMinimized = listInfo.isMinimized,
             associatedPlaylistId = listInfo.associatedPlaylistId,
-            trackUris = listInfo.tracks.map { it.uri.toString() } // Save URIs as strings
+            trackIds = listInfo.tracks.map { it.id },
+            trackUris = listInfo.tracks.map { it.uri.toString() } // Save URIs as fallback
         ).toJson()
     }
     val jsonArray = JSONArray(savedLists)
@@ -162,21 +172,28 @@ fun Context.loadActiveListsState(allSavedTracks: List<Track>): Pair<List<LoadedL
     try {
         val jsonArray = JSONArray(jsonString)
         val loadedLists = mutableListOf<LoadedListInfo>()
-        val allTracksMap = allSavedTracks.associateBy { it.uri } // Map URIs to Tracks for quick lookup
+        val allTracksMapById = allSavedTracks.associateBy { it.id } // Map IDs to Tracks for quick lookup
+        val allTracksMapByUri = allSavedTracks.associateBy { it.uri } // Map URIs to Tracks for fallback
 
         for (i in 0 until jsonArray.length()) {
             val savedListJson = jsonArray.getJSONObject(i)
             val savedList = SavedActiveList.fromJson(savedListJson)
 
-            // Reconstruct the track list by looking up URIs in allSavedTracks
-            val tracks = savedList.trackUris.mapNotNull { uriString ->
-                try {
-                    allTracksMap[Uri.parse(uriString)]
-                } catch (e: Exception) {
-                    Log.w("AppHelpers", "Failed to parse URI $uriString while loading active lists", e)
-                    null
-                }
-            }.toMutableList() // Keep it mutable
+            // Reconstruct the track list by looking up IDs first, then falling back to URIs
+            val tracks = if (savedList.trackIds.isNotEmpty()) {
+                savedList.trackIds.mapNotNull { id ->
+                    allTracksMapById[id]
+                }.toMutableList()
+            } else {
+                savedList.trackUris.mapNotNull { uriString ->
+                    try {
+                        allTracksMapByUri[Uri.parse(uriString)]
+                    } catch (e: Exception) {
+                        Log.w("AppHelpers", "Failed to parse URI $uriString while loading active lists", e)
+                        null
+                    }
+                }.toMutableList()
+            }
 
             loadedLists.add(LoadedListInfo(
                 name = savedList.name,

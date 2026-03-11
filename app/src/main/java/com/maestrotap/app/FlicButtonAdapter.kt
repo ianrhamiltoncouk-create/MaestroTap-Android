@@ -84,4 +84,5 @@ enum class FlicAction(val displayName: String) {
     NONE("None"),
     VOLUME_UP("Volume Up"),
     VOLUME_DOWN("Volume Down"),
+    STOP("Stop"),
 }

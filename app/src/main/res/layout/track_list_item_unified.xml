@@ -87,6 +87,16 @@
                 android:visibility="gone">
 
                 <ImageButton
+                    android:id="@+id/btnLinkSfx"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@android:drawable/ic_menu_add"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    app:tint="@color/light_gray"
+                    android:visibility="visible"
+                    android:layout_marginEnd="0dp"/>
+
+                <ImageButton
                     android:id="@+id/btnPause"
                     android:layout_width="40dp"
                     android:layout_height="40dp"
@@ -186,107 +196,106 @@
 
         </FrameLayout>
 
-        <FrameLayout
-            android:id="@+id/seekBarContainer"
+        <LinearLayout
+            android:id="@+id/dynamicControlsContainer"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:orientation="vertical"
             android:layout_marginTop="8dp"
             android:layout_marginEnd="8dp"
-            android:visibility="gone"
             app:layout_constraintEnd_toStartOf="@+id/controlsSwitcher"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@+id/trackDuration">
 
-            <SeekBar
-                android:id="@+id/seekBarProgress"
+            <FrameLayout
+                android:id="@+id/seekBarContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:minHeight="3dp"
-                android:maxHeight="3dp"
-                android:paddingStart="0dp"
-                android:paddingEnd="0dp"
-                android:progressDrawable="@drawable/seekbar_progress_drawable_thin"
-                android:thumbOffset="0dp"
-                android:visibility="visible" />
-        </FrameLayout>
+                android:visibility="gone">
 
-        <LinearLayout
-            android:id="@+id/trimControlsLayout"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:layout_marginEnd="8dp"
-            android:orientation="vertical"
-            android:visibility="gone"
-            app:layout_constraintEnd_toStartOf="@+id/controlsSwitcher"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@+id/trackDuration">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/trim_track_start_end"
-                android:textColor="@color/light_gray"
-                android:textSize="12sp" />
+                <SeekBar
+                    android:id="@+id/seekBarProgress"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_vertical"
+                    android:minHeight="3dp"
+                    android:maxHeight="3dp"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    android:progressDrawable="@drawable/seekbar_progress_drawable_thin"
+                    android:thumbOffset="0dp"
+                    android:visibility="visible" />
+            </FrameLayout>
 
             <LinearLayout
+                android:id="@+id/trimControlsLayout"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal">
+                android:layout_marginTop="4dp"
+                android:orientation="vertical"
+                android:visibility="gone">
 
                 <TextView
-                    android:id="@+id/textTrimStart"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/start_time"
-                    android:textColor="@color/light_gray" />
-
-                <TextView
-                    android:id="@+id/textTrimEnd"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:gravity="end"
-                    android:text="@string/end_time"
-                    android:textColor="@color/light_gray" />
+                    android:text="@string/trim_track_start_end"
+                    android:textColor="@color/light_gray"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/textTrimStart"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/start_time"
+                        android:textColor="@color/light_gray" />
+
+                    <TextView
+                        android:id="@+id/textTrimEnd"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="end"
+                        android:text="@string/end_time"
+                        android:textColor="@color/light_gray" />
+                </LinearLayout>
+
+                <com.google.android.material.slider.RangeSlider
+                    android:id="@+id/rangeSliderTrim"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:valueFrom="0.0"
+                    android:valueTo="100.0"
+                    android:visibility="visible"
+                    app:labelBehavior="gone" />
             </LinearLayout>
 
-            <com.google.android.material.slider.RangeSlider
-                android:id="@+id/rangeSliderTrim"
+            <LinearLayout
+                android:id="@+id/volumeControlsLayout"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:valueFrom="0.0"
-                android:valueTo="100.0"
-                android:visibility="visible"
-                app:labelBehavior="gone" />
-        </LinearLayout>
+                android:layout_marginTop="4dp"
+                android:orientation="vertical"
+                android:visibility="gone">
 
-        <LinearLayout
-            android:id="@+id/volumeControlsLayout"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:layout_marginEnd="8dp"
-            android:orientation="vertical"
-            android:visibility="gone"
-            app:layout_constraintEnd_toStartOf="@+id/controlsSwitcher"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@+id/trimControlsLayout">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/volume"
+                    android:textColor="@color/light_gray"
+                    android:textSize="12sp" />
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/volume"
-                android:textColor="@color/light_gray"
-                android:textSize="12sp" />
-
-            <SeekBar
-                android:id="@+id/seekBarVolume"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:max="100"
-                android:progress="100" />
+                <SeekBar
+                    android:id="@+id/seekBarVolume"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="100"
+                    android:progress="100" />
+            </LinearLayout>
         </LinearLayout>
 
     </androidx.constraintlayout.widget.ConstraintLayout>

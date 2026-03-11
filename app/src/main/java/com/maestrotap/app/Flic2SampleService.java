@@ -48,7 +48,11 @@ public class Flic2SampleService extends Service {
                     .setContentIntent(contentIntent)
                     .setOngoing(true)
                     .build();
-            startForeground(SERVICE_NOTIFICATION_ID, notification);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(SERVICE_NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+            } else {
+                startForeground(SERVICE_NOTIFICATION_ID, notification);
+            }
         } catch (Exception e) {
             Log.e("Flic2SampleService", "Error in onCreate: ", e);
         }
@@ -58,15 +62,22 @@ public class Flic2SampleService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         Log.d("Flic2SampleService", "onStartCommand");
         try {
-            List<Flic2Button> buttons = Flic2Manager.getInstance().getButtons();
-            Log.d("Flic2SampleService", "Found " + buttons.size() + " buttons");
-            for (Flic2Button button : buttons) {
-                button.addListener(buttonListener);
+            Flic2Manager manager = Flic2Manager.getInstance();
+            if (manager != null) {
+                List<Flic2Button> buttons = manager.getButtons();
+                Log.d("Flic2SampleService", "Found " + buttons.size() + " buttons");
+                for (Flic2Button button : buttons) {
+                    button.removeListener(buttonListener); // Avoid duplicates
+                    button.addListener(buttonListener);
+                    if (button.getConnectionState() == Flic2Button.CONNECTION_STATE_DISCONNECTED) {
+                        button.connect();
+                    }
+                }
             }
         } catch (Exception e) {
             Log.e("Flic2SampleService", "Error in onStartCommand: ", e);
         }
-        return START_REDELIVER_INTENT;
+        return START_STICKY;
     }
 
     private final Flic2ButtonListener buttonListener = new Flic2ButtonListener() {
@@ -102,6 +113,11 @@ public class Flic2SampleService extends Service {
                     break;
                 case VOLUME_DOWN:
                     adjustVolume(AudioManager.ADJUST_LOWER);
+                    break;
+                case STOP:
+                    Intent stopIntent = new Intent(Flic2SampleService.this, MusicService.class);
+                    stopIntent.setAction(MusicService.ACTION_STOP);
+                    androidx.core.content.ContextCompat.startForegroundService(Flic2SampleService.this, stopIntent);
                     break;
                 case NONE:
                 default:

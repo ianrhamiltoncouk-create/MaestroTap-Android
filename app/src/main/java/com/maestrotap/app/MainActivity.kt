@@ -85,6 +85,10 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         const val FAILURE_BUTTON_NOT_IN_PAIRABLE_MODE = 10
     }
 
+    fun getCurrentPlaybackPos(): Long {
+        return getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).getLong("current_playback_pos_ms", 0L)
+    }
+
     private fun hasPermissions(): Boolean {
         return if (Build.VERSION.SDK_INT < 31) {
             ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -358,6 +362,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                         val currentState = prefs.getInt("current_playback_state", PlaybackStateCompat.STATE_PAUSED)
                         if (::trackListAdapter.isInitialized) {
                             trackListAdapter.updatePlaybackState(currentState)
+                            trackListAdapter.updatePlaybackPosition(newPosition)
                         }
                         if (currentState == PlaybackStateCompat.STATE_PLAYING) {
                             binding.btnToggle.text = getString(R.string.pause)
@@ -483,6 +488,9 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         if (hasBluetoothLE()) {
             try {
                 Flic2Manager.initAndGetInstance(this, Handler(Looper.getMainLooper()))
+                if (Flic2Manager.getInstance().buttons.isNotEmpty()) {
+                    ContextCompat.startForegroundService(this, Intent(this, Flic2SampleService::class.java))
+                }
             } catch (e: Exception) {
                 Log.e("MainActivity", "Failed to initialize Flic2Manager", e)
                 Toast.makeText(this, "Flic2 hardware support failed to initialize.", Toast.LENGTH_LONG).show()
@@ -589,48 +597,8 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             }
 
             binding.btnToggle.setOnClickListener {
-                val currentState = prefs.getInt("current_playback_state", PlaybackStateCompat.STATE_PAUSED)
-
-                if (currentState == PlaybackStateCompat.STATE_PLAYING) {
-                    var shouldPauseAndHold = false
-                    if (activeLists.isNotEmpty() && currentActiveListIndex == 0 && currentTrackIndex in activeLists[0].tracks.indices) {
-                        val currentTrack = activeLists[0].tracks[currentTrackIndex]
-                        if (currentTrack.pauseAndHold) {
-                            shouldPauseAndHold = true
-                        }
-                    }
-
-                    if (shouldPauseAndHold) {
-                        Log.d("MainActivity", "btnToggle (Pause) clicked: 'Pause and Hold' is active. Just pausing.")
-                        startMusicService(MusicService.ACTION_PAUSE)
-                    } else {
-                        Log.d("MainActivity", "btnToggle (Pause) clicked: Fading and preparing next track.")
-                        startMusicService(MusicService.ACTION_PAUSE)
-                        val delayMillis = (fadeDurationSeconds * 1000).toLong() + 250
-                        if (activeLists.isNotEmpty() && currentActiveListIndex == 0) {
-                            val currentList = activeLists[0].tracks
-                            if (currentList.isNotEmpty()) {
-                                val nextIndex = currentTrackIndex + 1
-                                if (nextIndex < currentList.size) {
-                                    handler.postDelayed({
-                                        Log.d("MainActivity", "Fade complete. Preparing next track at index $nextIndex")
-                                        onTrackSingleTapped(nextIndex)
-                                    }, delayMillis)
-                                } else {
-                                    Log.d("MainActivity", "At end of list, just pausing.")
-                                    handler.postDelayed({
-                                        if (::trackListAdapter.isInitialized && currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
-                                            trackListAdapter.updateCurrentIndex(currentTrackIndex)
-                                        }
-                                    }, delayMillis)
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    Log.d("MainActivity", "btnToggle (Play) clicked: Sending PLAY_PAUSE.")
-                    startMusicService(MusicService.ACTION_PLAY_PAUSE)
-                }
+                Log.d("MainActivity", "btnToggle clicked: Sending PLAY_PAUSE.")
+                startMusicService(MusicService.ACTION_PLAY_PAUSE)
             }
 
             binding.btnStop.setOnClickListener { startMusicService(MusicService.ACTION_STOP) }
@@ -831,7 +799,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                     prefs.edit().putInt("current_track_index", currentTrackIndex).apply()
                 }
 
-                val joinedUris = currentList.joinToString(";") { it.uri.toString() }
+                val joinedUris = currentList.joinToString(";") { it.id }
                 startMusicService(MusicService.ACTION_SET_PLAYLIST, joinedUris)
                 if(::trackListAdapter.isInitialized && !listInfo.isMinimized) trackListAdapter.updateCurrentIndex(currentTrackIndex)
             } else {
@@ -903,6 +871,60 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             .show()
     }
 
+    override fun onLinkSfxClicked(track: Track, position: Int) {
+        if (allSavedTracks.isEmpty()) {
+            Toast.makeText(this, "No saved tracks to link.", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val trackTitles = allSavedTracks.map { it.title }.toTypedArray()
+        val builder = AlertDialog.Builder(this)
+        builder.setTitle("Select SFX to pair")
+        
+        val options = arrayOf("None (Unlink)") + trackTitles
+        
+        builder.setItems(options) { dialog, which ->
+            if (which == 0) {
+                // Unlink
+                track.pairedSfxUri = null
+                track.pairedSfxName = null
+                Log.d("MainActivity", "Unlinked SFX for track: ${track.title}")
+            } else {
+                // Link - Modify the track directly
+                val selectedSfx = allSavedTracks[which - 1]
+                
+                track.pairedSfxUri = selectedSfx.uri.toString()
+                track.pairedSfxName = selectedSfx.title.replace(".mp3", "", ignoreCase = true)
+                
+                // Update the track in the master list
+                val allIdx = allSavedTracks.indexOfFirst { it.id == track.id }
+                if (allIdx != -1) {
+                    allSavedTracks[allIdx] = track
+                }
+                saveTracks(allSavedTracks)
+                
+                Log.d("MainActivity", "Linked SFX ${track.pairedSfxName} for track: ${track.title}")
+            }
+            
+            // Re-bind to show the updated title
+            if (activeTab == binding.tabControls && activeLists.isNotEmpty()) {
+                if (::trackListAdapter.isInitialized) {
+                    trackListAdapter.notifyItemChanged(position)
+                }
+                saveActiveListsState(activeLists, currentActiveListIndex)
+                
+                notifyServiceCacheRefresh()
+                
+                // Need to notify the service so it gets the pairedSfxUri if this track is currently playing
+                if (currentActiveListIndex == 0 && currentTrackIndex == position) {
+                    notifyServiceCurrentTrackUpdate()
+                }
+            }
+        }
+        builder.setNegativeButton(getString(R.string.cancel), null)
+        builder.show()
+    }
+
     override fun onTrackDeleteMasterClicked(track: Track, position: Int) {
         Log.d("MainActivity", "Request to delete track permanently: ${track.title}")
         AlertDialog.Builder(this)
@@ -916,24 +938,26 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     }
 
     private fun deleteTrackFromApp(track: Track, position: Int) {
+        val trackId = track.id
         val trackUri = track.uri
         Log.d("MainActivity", "Deleting track ${track.title} from all lists.")
 
-        allSavedTracks.removeAll { it.uri == trackUri }
+        allSavedTracks.removeAll { it.id == trackId }
         allPlaylists.forEach { it.trackUris.removeAll { uri -> uri == trackUri } }
-        activeLists.forEach { it.tracks.removeAll { tr -> tr.uri == trackUri } }
+        activeLists.forEach { it.tracks.removeAll { tr -> tr.id == trackId } }
 
         saveTracks(allSavedTracks)
         savePlaylists(allPlaylists)
         saveActiveListsState(activeLists, currentActiveListIndex)
+        notifyServiceCacheRefresh()
 
         if (::trackListAdapter.isInitialized && binding.trackListRecyclerView.adapter == trackListAdapter) {
             try {
-                val adapterPosition = trackListAdapter.playlist.indexOfFirst { it.uri == trackUri }
+                val adapterPosition = trackListAdapter.playlist.indexOfFirst { it.id == trackId }
                 if (adapterPosition != -1) {
                     trackListAdapter.playlist.removeAt(adapterPosition)
                     trackListAdapter.notifyItemRemoved(adapterPosition)
-                    trackListAdapter.notifyItemRangeChanged(adapterPosition, trackListAdapter.playlist.size)
+                    trackListAdapter.notifyItemRangeChanged(adapterPosition, trackListAdapter.playlist.size - adapterPosition)
                 } else {
                     trackListAdapter.notifyDataSetChanged()
                 }
@@ -946,12 +970,10 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         updateHeaderText()
 
         if (activeLists.isNotEmpty()) {
-            val joinedUris = activeLists[0].tracks.joinToString(";") { it.uri.toString() }
+            val joinedUris = activeLists[0].tracks.joinToString(";") { it.id }
             startMusicService(MusicService.ACTION_SET_PLAYLIST, joinedUris)
 
-            val playingListUris = activeLists[0].tracks.map { it.uri }
-
-            if (trackUri == (if(currentTrackIndex in playingListUris.indices) playingListUris[currentTrackIndex] else null)) {
+            if (trackId == (if(currentTrackIndex in activeLists[0].tracks.indices) activeLists[0].tracks[currentTrackIndex].id else null)) {
                 currentTrackIndex = if (activeLists[0].tracks.isEmpty()) -1 else 0
                 prefs.edit().putInt("current_track_index", currentTrackIndex).apply()
                 if(currentTrackIndex == -1) {
@@ -978,9 +1000,11 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         }
         if (listToUpdate != null && index >= 0 && index < listToUpdate.size && listToUpdate.getOrNull(index)?.uri == updatedTrack.uri) {
             listToUpdate[index] = updatedTrack
-            val allIdx: Int = allSavedTracks.indexOfFirst { it.uri == updatedTrack.uri }
+            val allIdx: Int = allSavedTracks.indexOfFirst { it.id == updatedTrack.id }
             if (allIdx != -1) allSavedTracks[allIdx] = updatedTrack
             saveTracks(allSavedTracks)
+            
+            notifyServiceCacheRefresh()
 
             if (activeTab == binding.tabControls && currentActiveListIndex == 0 && index == currentTrackIndex) {
                 notifyServiceCurrentTrackUpdate()
@@ -1067,10 +1091,10 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             val removedTrack: Track = currentList.removeAt(index)
             Log.d("MainActivity", "Removed from Now Playing: ${removedTrack.title}")
             if(::trackListAdapter.isInitialized && !activeLists[0].isMinimized) {
-                trackListAdapter.notifyItemRemoved(index); trackListAdapter.notifyItemRangeChanged(index, currentList.size)
+                trackListAdapter.notifyItemRemoved(index); trackListAdapter.notifyItemRangeChanged(index, currentList.size - index)
             }
 
-            val joinedUris: String = currentList.joinToString(";") { it.uri.toString() }
+            val joinedUris: String = currentList.joinToString(";") { it.id }
             startMusicService(MusicService.ACTION_SET_PLAYLIST, joinedUris)
 
             if (index == currentTrackIndex) {
@@ -1097,6 +1121,14 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             if (activeTab == binding.tabControls && currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
                 updateGlobalRunThroughButtonState(activeLists[0].tracks.all { it.runThrough })
             }
+        } else if (activeTab == binding.varBtnAdd && index >= 0 && index < stagingTracks.size) {
+            val removedTrack = stagingTracks.removeAt(index)
+            Log.d("MainActivity", "Removed from Staging: ${removedTrack.title}")
+            if(::trackListAdapter.isInitialized) {
+                trackListAdapter.notifyItemRemoved(index)
+                trackListAdapter.notifyItemRangeChanged(index, stagingTracks.size - index)
+            }
+            binding.txtStatus.text = "(${stagingTracks.size} tracks pending)"
         } else {
             Log.d("MainActivity", "Delete click ignored (not on active playing list or wrong tab)")
         }
@@ -1129,7 +1161,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 }
             }
             updateMinimizeHeaderState(0)
-            val joinedUris: String = playingList.joinToString(";") { it.uri.toString() }
+            val joinedUris: String = playingList.joinToString(";") { it.id }
             startMusicService(MusicService.ACTION_SET_PLAYLIST, joinedUris)
         }
 
@@ -1165,7 +1197,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                     trackListAdapter.notifyDataSetChanged()
                 }
             }
-            val joinedUris = targetListInfo.tracks.joinToString(";") { it.uri.toString() }
+            val joinedUris = targetListInfo.tracks.joinToString(";") { it.id }
             startMusicService(MusicService.ACTION_SET_PLAYLIST, joinedUris)
             // --- FIX 3 ---
             if (activeTab == binding.tabControls && !targetListInfo.isMinimized) binding.txtStatus.text = "(${targetListInfo.tracks.size} tracks)"
@@ -1196,7 +1228,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                     savePlaylists(allPlaylists)
                     trackListAdapter.playlist.removeAt(position)
                     trackListAdapter.notifyItemRemoved(position)
-                    trackListAdapter.notifyItemRangeChanged(position, playlist.trackUris.size)
+                    trackListAdapter.notifyItemRangeChanged(position, playlist.trackUris.size - position)
                     Toast.makeText(this, "Removed track from '${playlist.name}'", Toast.LENGTH_SHORT).show()
                     binding.txtHeader.text = "${playlist.name} (${playlist.trackUris.size} tracks) (<- Back)"
                     binding.txtStatus.text = "(${playlist.trackUris.size} tracks)"
@@ -1234,7 +1266,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         currentActiveListIndex = 0
         currentTrackIndex = 0
 
-        val joinedUris: String = newList.tracks.joinToString(";") { it.uri.toString() }
+        val joinedUris: String = newList.tracks.joinToString(";") { it.id }
         startMusicService(MusicService.ACTION_SET_PLAYLIST, joinedUris)
         setActiveTab(binding.tabControls)
         if (newList.tracks.isNotEmpty()) {
@@ -1257,7 +1289,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 // 2. Directly notify the adapter for an immediate visual update
                 if (::playlistAdapter.isInitialized && binding.trackListRecyclerView.adapter == playlistAdapter) {
                     playlistAdapter.notifyItemRemoved(position)
-                    playlistAdapter.notifyItemRangeChanged(position, allPlaylists.size)
+                    playlistAdapter.notifyItemRangeChanged(position, allPlaylists.size - position)
                 }
                 savePlaylists(allPlaylists)
 
@@ -1887,6 +1919,13 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     }
 
 
+    private fun notifyServiceCacheRefresh() {
+        val i = Intent(this, MusicService::class.java).apply {
+            action = MusicService.ACTION_REFRESH_CACHE
+        }
+        ContextCompat.startForegroundService(this, i)
+    }
+
     private fun notifyServiceCurrentTrackUpdate() {
         if (currentActiveListIndex == 0 && currentTrackIndex >= 0 && currentTrackIndex < activeLists.getOrNull(0)?.tracks?.size ?: 0) {
             val t: Track = activeLists[0].tracks[currentTrackIndex]
@@ -1897,7 +1936,8 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 putExtra(MusicService.EXTRA_IS_LOOPING, t.isLooping);
                 putExtra(MusicService.EXTRA_RUN_THROUGH, t.runThrough);
                 putExtra(MusicService.EXTRA_PAUSE_AND_HOLD, t.pauseAndHold);
-                putExtra(MusicService.EXTRA_VOLUME, t.volume)
+                putExtra(MusicService.EXTRA_VOLUME, t.volume);
+                putExtra(MusicService.EXTRA_PAIRED_SFX_URI, t.pairedSfxUri)
             };
             ContextCompat.startForegroundService(this, i)
         }
@@ -1907,10 +1947,10 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     private fun startMusicService(action: String, uriString: String? = null) {
         val intent = Intent(this, MusicService::class.java).setAction(action)
         if (uriString != null && action == MusicService.ACTION_SET_PLAYLIST) {
-            intent.putExtra(MusicService.EXTRA_URIS, uriString)
+            intent.putExtra(MusicService.EXTRA_TRACK_IDS, uriString)
         } else if (action == MusicService.ACTION_SET_PLAYLIST && activeLists.isNotEmpty()) {
-            val currentUris = activeLists[0].tracks.joinToString(";") { it.uri.toString() }
-            intent.putExtra(MusicService.EXTRA_URIS, currentUris)
+            val currentUris = activeLists[0].tracks.joinToString(";") { it.id }
+            intent.putExtra(MusicService.EXTRA_TRACK_IDS, currentUris)
         }
         ContextCompat.startForegroundService(this, intent)
     }
@@ -1923,7 +1963,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         }
 
         val listInfo = activeLists[index]
-        val uris = listInfo.tracks.joinToString(";") { it.uri.toString() }
+        val uris = listInfo.tracks.joinToString(";") { it.id }
         currentTrackIndex = if (listInfo.tracks.isEmpty()) -1 else 0
 
         Log.d("MainActivity", "Loading list '${listInfo.name}' (index 0) with ${listInfo.tracks.size} tracks into service.")
@@ -2039,6 +2079,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         if (newTracksToSave.isNotEmpty()) { // <-- ADD THIS
             allSavedTracks.addAll(newTracksToSave) // <-- ADD THIS
             saveTracks(allSavedTracks) // <-- ADD THIS
+            notifyServiceCacheRefresh()
             Log.d("MainActivity", "Saved ${newTracksToSave.size} new tracks to master list") // <-- ADD THIS
         }
         // --- END OF ADDED LOGIC ---

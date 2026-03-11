@@ -52,27 +52,35 @@ data class SavedActiveList(
     val name: String,
     val isMinimized: Boolean,
     val associatedPlaylistId: String?,
-    val trackUris: List<String> // Save URIs as strings
+    val trackIds: List<String> = emptyList(),
+    val trackUris: List<String> = emptyList() // Fallback
 ) {
     fun toJson(): JSONObject {
         return JSONObject().apply {
             put("name", name)
             put("isMinimized", isMinimized)
             putOpt("associatedPlaylistId", associatedPlaylistId)
+            put("trackIds", JSONArray(trackIds))
             put("trackUris", JSONArray(trackUris))
         }
     }
     companion object {
         fun fromJson(json: JSONObject): SavedActiveList {
-            val urisArray = json.getJSONArray("trackUris")
+            val ids = mutableListOf<String>()
+            if (json.has("trackIds")) {
+                val idsArray = json.getJSONArray("trackIds")
+                for (i in 0 until idsArray.length()) { ids.add(idsArray.getString(i)) }
+            }
             val uris = mutableListOf<String>()
-            for (i in 0 until urisArray.length()) {
-                uris.add(urisArray.getString(i))
+            if (json.has("trackUris")) {
+                val urisArray = json.getJSONArray("trackUris")
+                for (i in 0 until urisArray.length()) { uris.add(urisArray.getString(i)) }
             }
             return SavedActiveList(
                 name = json.getString("name"),
                 isMinimized = json.getBoolean("isMinimized"),
-                associatedPlaylistId = json.optString("associatedPlaylistId"), // Use optString for nullable
+                associatedPlaylistId = json.optString("associatedPlaylistId"),
+                trackIds = ids,
                 trackUris = uris
             )
         }

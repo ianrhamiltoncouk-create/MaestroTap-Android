@@ -1,10 +1,13 @@
 package com.maestrotap.app
 
 import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.SeekBar
 import androidx.fragment.app.DialogFragment
 import com.maestrotap.app.databinding.DialogSettingsBinding
 import java.util.Locale
@@ -24,6 +27,24 @@ class SettingsDialog : DialogFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+
+        val prefs = requireContext().getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+        val currentDucking = (prefs.getFloat("ducking_volume", 0.2f) * 100).toInt()
+        binding.seekBarDuckingVol.progress = currentDucking
+
+        binding.seekBarDuckingVol.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, prg: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    val vol = prg / 100f
+                    prefs.edit().putFloat("ducking_volume", vol).apply()
+                    // Notify service to reload ducking volume
+                    val intent = Intent("com.maestrotap.app.action.UPDATE_DUCKING_VOL").setPackage(requireContext().packageName)
+                    requireContext().sendBroadcast(intent)
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
 
         binding.btnLanguageSettings.setOnClickListener {
             (activity as? MainActivity)?.showLanguageDialog()
