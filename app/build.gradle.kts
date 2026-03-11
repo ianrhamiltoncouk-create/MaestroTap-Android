@@ -11,8 +11,8 @@ android {
         applicationId = "com.maestrotap.app" // Ensure this matches your package name
         minSdk = 26 // <-- Updated value to fix adaptive icon error
         targetSdk = 35 // Or your target SDK version
-        versionCode = 38
-        versionName = "1.0.31"
+        versionCode = 39
+        versionName = "1.0.32"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
