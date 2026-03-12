@@ -46,6 +46,23 @@ class SettingsDialog : DialogFragment() {
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
+        val currentDuckingSpeed = prefs.getInt("ducking_speed_ms", 1200)
+        binding.seekBarDuckingSpeed.progress = currentDuckingSpeed
+        binding.tvDuckingSpeedLabel.text = "FX Ducking Speed (${currentDuckingSpeed}ms)"
+
+        binding.seekBarDuckingSpeed.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, prg: Int, fromUser: Boolean) {
+                binding.tvDuckingSpeedLabel.text = "FX Ducking Speed (${prg}ms)"
+                if (fromUser) {
+                    prefs.edit().putInt("ducking_speed_ms", prg).apply()
+                    val intent = Intent("com.maestrotap.app.action.UPDATE_DUCKING_VOL").setPackage(requireContext().packageName)
+                    requireContext().sendBroadcast(intent)
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
         binding.btnLanguageSettings.setOnClickListener {
             (activity as? MainActivity)?.showLanguageDialog()
             dismiss()

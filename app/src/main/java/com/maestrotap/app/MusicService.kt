@@ -105,11 +105,14 @@ class MusicService : Service() {
     private val positionUpdateHandler = Handler(Looper.getMainLooper())
     private val activeSfxPlayers = mutableListOf<MediaPlayer>()
     private var duckingVolume: Float = 0.2f
+    private var duckingSpeedMs: Long = 1200L
 
     private var isSwitchArmed = false
     private var isGlobalRunThroughEnabled = false
     private var isFadingIn = false
     private var isFadingOut = false
+    private var duckingRunnable: Runnable? = null
+    private var currentFadedVolume: Float = -1f
 
     private lateinit var localBroadcastManager: LocalBroadcastManager
 
@@ -122,8 +125,10 @@ class MusicService : Service() {
     }
 
     private fun loadDuckingSettings() {
-        duckingVolume = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).getFloat("ducking_volume", 0.2f)
-        Log.d(TAG, "Loaded ducking volume: $duckingVolume")
+        val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+        duckingVolume = prefs.getFloat("ducking_volume", 0.2f)
+        duckingSpeedMs = prefs.getInt("ducking_speed_ms", 1200).toLong()
+        Log.d(TAG, "Loaded ducking volume: $duckingVolume, speed: $duckingSpeedMs")
     }
 
     private fun refreshCache() {
@@ -419,34 +424,68 @@ class MusicService : Service() {
         session.release()
     }
 
+    private fun resetVolumeState() {
+        duckingRunnable?.let { handler.removeCallbacks(it) }
+        duckingRunnable = null
+        currentFadedVolume = -1f
+        volumeAnimator?.cancel()
+        player?.setVolume(currentVolume, currentVolume)
+    }
+
+    private fun startVolumeFade(targetVol: Float, durationMs: Long, onComplete: (() -> Unit)? = null) {
+        volumeAnimator?.cancel() // Cancel any value animators if any
+        duckingRunnable?.let { handler.removeCallbacks(it) }
+
+        val startVol = if (currentFadedVolume >= 0f) currentFadedVolume else currentVolume
+        if (durationMs <= 0L) {
+            currentFadedVolume = targetVol
+            try { player?.setVolume(targetVol, targetVol) } catch (_: Exception) {}
+            onComplete?.invoke()
+            return
+        }
+
+        val startTime = android.os.SystemClock.elapsedRealtime()
+        
+        duckingRunnable = object : Runnable {
+            override fun run() {
+                val elapsed = android.os.SystemClock.elapsedRealtime() - startTime
+                val fraction = (elapsed.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                
+                currentFadedVolume = startVol + (targetVol - startVol) * fraction
+                try { player?.setVolume(currentFadedVolume, currentFadedVolume) } catch (_: Exception) {}
+                
+                if (fraction < 1f) {
+                    handler.postDelayed(this, 16L) // ~60fps update rate
+                } else {
+                    onComplete?.invoke()
+                }
+            }
+        }
+        handler.post(duckingRunnable!!)
+    }
+
     private fun duckMusic() {
         if (player?.isPlaying == true) {
-            val startVol = volumeAnimator?.animatedValue as? Float ?: currentVolume
-            val targetVol = currentVolume * duckingVolume
-            Log.d(TAG, "Ducking music from $startVol to $targetVol")
-            volumeAnimator?.cancel()
-            volumeAnimator = ValueAnimator.ofFloat(startVol, targetVol).apply {
-                duration = 500; interpolator = android.view.animation.AccelerateInterpolator()
-                addUpdateListener { anim -> try { val v = anim.animatedValue as Float; player?.setVolume(v, v) } catch (_: Exception) {} }
-            }
-            volumeAnimator?.start()
+            val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+            val currentDuckingVol = prefs.getFloat("ducking_volume", 0.2f)
+            val currentDuckingSpeedMs = prefs.getInt("ducking_speed_ms", 1200).toLong()
+
+            val targetVol = currentVolume * currentDuckingVol
+            Log.d(TAG, "Ducking music to $targetVol over ${currentDuckingSpeedMs}ms")
+            
+            startVolumeFade(targetVol, currentDuckingSpeedMs)
         }
     }
 
     private fun unduckMusic(onComplete: (() -> Unit)? = null) {
         if (player?.isPlaying == true) {
-            val startVol = volumeAnimator?.animatedValue as? Float ?: (currentVolume * duckingVolume)
-            Log.d(TAG, "Unducking music from $startVol back to $currentVolume")
-            volumeAnimator?.cancel()
-            volumeAnimator = ValueAnimator.ofFloat(startVol, currentVolume).apply {
-                duration = 3000; interpolator = android.view.animation.AccelerateDecelerateInterpolator()
-                addUpdateListener { anim -> try { val v = anim.animatedValue as Float; player?.setVolume(v, v) } catch (_: Exception) {} }
-                addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(a: android.animation.Animator) { onComplete?.invoke() }
-                })
+            Log.d(TAG, "Unducking music back to $currentVolume")
+            startVolumeFade(currentVolume, 3000L) {
+                currentFadedVolume = -1f
+                onComplete?.invoke()
             }
-            volumeAnimator?.start()
         } else {
+            currentFadedVolume = -1f
             onComplete?.invoke()
         }
     }
@@ -518,7 +557,10 @@ class MusicService : Service() {
     private fun playInternal(withFade: Boolean) {
         if (!prepareIfNeeded() || !requestFocus()) return
         player?.let {
-            it.setVolume(currentVolume, currentVolume); it.start()
+            if (currentFadedVolume < 0f) {
+                it.setVolume(currentVolume, currentVolume)
+            }
+            it.start()
             updatePlaybackState(PlaybackStateCompat.STATE_PLAYING)
             startForeground(NOTIF_ID, buildNotification())
             scheduleEndTrimCheck()
@@ -534,10 +576,12 @@ class MusicService : Service() {
                 if (withFade && fadeDurationMillis > 100) {
                     startFadeOut {
                         mp.pause(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+                        resetVolumeState()
                         if (shouldAutoQueue && !(currentRunThrough || isGlobalRunThroughEnabled) && playlistTrackIds.size > 1) nextInternal(false)
                     }
                 } else {
                     mp.pause(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+                    resetVolumeState()
                     if (shouldAutoQueue && !(currentRunThrough || isGlobalRunThroughEnabled) && playlistTrackIds.size > 1) nextInternal(false)
                 }
             }
@@ -549,6 +593,7 @@ class MusicService : Service() {
         try { player?.let { if (it.isPlaying || isPrepared) it.stop() } } catch (_: Exception) {}
         activeSfxPlayers.forEach { try { it.stop(); it.release() } catch(_: Exception) {} }
         activeSfxPlayers.clear()
+        resetVolumeState()
         isPrepared = false; updatePlaybackState(PlaybackStateCompat.STATE_STOPPED)
     }
 
@@ -563,7 +608,8 @@ class MusicService : Service() {
         volumeAnimator?.cancel()
         isFadingOut = true
         player?.let { mp ->
-            volumeAnimator = ValueAnimator.ofFloat(currentVolume, 0.0f).apply {
+            val startVolForFadeOut = if (currentFadedVolume >= 0f) currentFadedVolume else currentVolume
+            volumeAnimator = ValueAnimator.ofFloat(startVolForFadeOut, 0.0f).apply {
                 duration = fadeDurationMillis; interpolator = LinearInterpolator()
                 addUpdateListener { anim -> try { val v = anim.animatedValue as Float; mp.setVolume(v, v) } catch (_: Exception) {} }
                 addListener(object : android.animation.AnimatorListenerAdapter() {
@@ -578,6 +624,7 @@ class MusicService : Service() {
         if (playlistTrackIds.isEmpty()) return
         if (!advanceIndex(1)) { stopInternal(); return }
         releasePlayer(); loadPropertiesForCurrentIndex()
+        resetVolumeState()
         if (autoStart) playInternal(false) else { prepareIfNeeded(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED) }
     }
 
@@ -585,6 +632,7 @@ class MusicService : Service() {
         if (playlistTrackIds.isEmpty()) return
         if (!advanceIndex(-1)) { stopInternal(); return }
         releasePlayer(); loadPropertiesForCurrentIndex()
+        resetVolumeState()
         if (autoStart) playInternal(false) else { prepareIfNeeded(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED) }
     }
 

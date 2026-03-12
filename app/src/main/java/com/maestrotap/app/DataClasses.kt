@@ -16,11 +16,20 @@ data class Playlist(
     val trackUris: MutableList<Uri> = mutableListOf(),
     val id: String = java.util.UUID.randomUUID().toString()
 ) {
-    fun toJson(): JSONObject {
+    fun toJson(associatedTracks: List<Track>? = null): JSONObject {
         return JSONObject().apply {
             put("name", name)
             put("id", id)
             put("trackUris", JSONArray(trackUris.map { it.toString() }))
+            if (associatedTracks != null) {
+                val tracksArray = JSONArray()
+                associatedTracks.forEach { track ->
+                    if (trackUris.contains(track.uri)) {
+                        tracksArray.put(track.toJson())
+                    }
+                }
+                put("tracks", tracksArray)
+            }
         }
     }
 
@@ -36,13 +45,27 @@ data class Playlist(
             return Playlist(name, uris, id)
         }
 
-        fun fromJsonList(jsonString: String): List<Playlist> {
+        fun extractTracksFromJson(json: JSONObject, context: android.content.Context): List<Track> {
+            val extractedTracks = mutableListOf<Track>()
+            if (json.has("tracks")) {
+                val tracksArray = json.getJSONArray("tracks")
+                for (i in 0 until tracksArray.length()) {
+                    Track.fromJson(tracksArray.getJSONObject(i), context)?.let { extractedTracks.add(it) }
+                }
+            }
+            return extractedTracks
+        }
+
+        fun fromJsonList(jsonString: String, context: android.content.Context): Pair<List<Playlist>, List<Track>> {
             val jsonArray = JSONArray(jsonString)
             val playlists = mutableListOf<Playlist>()
+            val allExtractedTracks = mutableListOf<Track>()
             for (i in 0 until jsonArray.length()) {
-                playlists.add(fromJson(jsonArray.getJSONObject(i)))
+                val jsonObj = jsonArray.getJSONObject(i)
+                playlists.add(fromJson(jsonObj))
+                allExtractedTracks.addAll(extractTracksFromJson(jsonObj, context))
             }
-            return playlists
+            return Pair(playlists, allExtractedTracks)
         }
     }
 }

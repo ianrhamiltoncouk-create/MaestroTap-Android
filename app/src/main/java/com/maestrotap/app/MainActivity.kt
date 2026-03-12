@@ -352,35 +352,34 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
     private val updateUIRunnable = object : Runnable {
         override fun run() {
-            if (activeTab == binding.tabControls && activeLists.isNotEmpty() && ::trackListAdapter.isInitialized && !isUserInteracting) {
-                if (binding.trackListRecyclerView.scrollState == RecyclerView.SCROLL_STATE_IDLE) {
-                    val currentList = activeLists[0].tracks
-                    if (currentList.isNotEmpty()) {
-                        val serviceCurrentIndex: Int = prefs.getInt("current_track_index", 0)
-                        val newPosition: Long = prefs.getLong("current_playback_pos_ms", 0L)
+            if (activeTab == binding.tabControls && activeLists.isNotEmpty() && ::trackListAdapter.isInitialized) {
+                val currentList = activeLists[0].tracks
+                if (currentList.isNotEmpty()) {
+                    val serviceCurrentIndex: Int = prefs.getInt("current_track_index", 0)
+                    val newPosition: Long = prefs.getLong("current_playback_pos_ms", 0L)
 
-                        val currentState = prefs.getInt("current_playback_state", PlaybackStateCompat.STATE_PAUSED)
-                        if (::trackListAdapter.isInitialized) {
-                            trackListAdapter.updatePlaybackState(currentState)
-                            trackListAdapter.updatePlaybackPosition(newPosition)
-                        }
-                        if (currentState == PlaybackStateCompat.STATE_PLAYING) {
-                            binding.btnToggle.text = getString(R.string.pause)
-                        } else {
-                            binding.btnToggle.text = getString(R.string.play)
-                        }
+                    val currentState = prefs.getInt("current_playback_state", PlaybackStateCompat.STATE_PAUSED)
 
-                        if (serviceCurrentIndex != currentTrackIndex && serviceCurrentIndex >= 0 && serviceCurrentIndex < currentList.size) {
-                            currentTrackIndex = serviceCurrentIndex
-                            if (currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
-                                trackListAdapter.updateCurrentIndex(currentTrackIndex)
-                                val layoutManager = binding.trackListRecyclerView.layoutManager as LinearLayoutManager
-                                layoutManager.scrollToPositionWithOffset(currentTrackIndex, 0)
-                            }
-                        }
+                    if (serviceCurrentIndex != currentTrackIndex && serviceCurrentIndex >= 0 && serviceCurrentIndex < currentList.size) {
+                        currentTrackIndex = serviceCurrentIndex
                         if (currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
-                            trackListAdapter.updatePlaybackPosition(newPosition)
+                            trackListAdapter.updateCurrentIndex(currentTrackIndex)
+                            val layoutManager = binding.trackListRecyclerView.layoutManager as LinearLayoutManager
+                            layoutManager.scrollToPositionWithOffset(currentTrackIndex, 0)
                         }
+                    }
+
+                    if (::trackListAdapter.isInitialized) {
+                        trackListAdapter.updatePlaybackState(currentState)
+                    }
+                    if (currentState == PlaybackStateCompat.STATE_PLAYING) {
+                        binding.btnToggle.text = getString(R.string.pause)
+                    } else {
+                        binding.btnToggle.text = getString(R.string.play)
+                    }
+
+                    if (currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
+                        trackListAdapter.updatePlaybackPosition(newPosition)
                     }
                 }
             }
@@ -452,8 +451,8 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 try {
                     contentResolver.openInputStream(uri)?.use { inputStream ->
                         val jsonString = inputStream.bufferedReader().use { it.readText() }
-                        val importedPlaylists = Playlist.fromJsonList(jsonString)
-                        mergePlaylists(importedPlaylists)
+                        val (importedPlaylists, importedTracks) = Playlist.fromJsonList(jsonString, this@MainActivity)
+                        mergePlaylists(importedPlaylists, importedTracks)
                     }
                 } catch (e: Exception) {
                     Log.e("MainActivity", "Error importing playlists", e)
@@ -522,13 +521,17 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
             binding.trackListRecyclerView.addOnItemTouchListener(object : RecyclerView.OnItemTouchListener {
                 override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
-                    when (e.action) {
+                    when (e.actionMasked) {
                         MotionEvent.ACTION_DOWN -> isUserInteracting = true
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> isUserInteracting = false
                     }
                     return false
                 }
-                override fun onTouchEvent(rv: RecyclerView, e: MotionEvent) {}
+                override fun onTouchEvent(rv: RecyclerView, e: MotionEvent) {
+                    when (e.actionMasked) {
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> isUserInteracting = false
+                    }
+                }
                 override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {}
             })
             loadInitialData()
@@ -699,7 +702,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             return
         }
 
-        val jsonString = playlists.joinToString(separator = ",\n", prefix = "[\n", postfix = "\n]") { it.toJson().toString() }
+        val jsonString = playlists.joinToString(separator = ",\n", prefix = "[\n", postfix = "\n]") { it.toJson(allSavedTracks).toString() }
         playlistsToExportJson = jsonString
 
         exportPlaylistsLauncher.launch("maestrotap_playlists.json")
@@ -709,10 +712,37 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         importPlaylistsLauncher.launch(arrayOf("application/json"))
     }
 
-    private fun mergePlaylists(importedPlaylists: List<Playlist>) {
+    private fun mergePlaylists(importedPlaylists: List<Playlist>, importedTracks: List<Track>) {
+        var newTracksAdded = 0
+        var tracksUpdated = 0
+        
+        importedTracks.forEach { importedTrack ->
+            val existingIdx = allSavedTracks.indexOfFirst { it.uri == importedTrack.uri }
+            if (existingIdx != -1) {
+                val existingTrack = allSavedTracks[existingIdx]
+                existingTrack.startMs = importedTrack.startMs
+                existingTrack.endMs = importedTrack.endMs
+                existingTrack.isLooping = importedTrack.isLooping
+                existingTrack.runThrough = importedTrack.runThrough
+                existingTrack.pauseAndHold = importedTrack.pauseAndHold
+                existingTrack.volume = importedTrack.volume
+                existingTrack.pairedSfxUri = importedTrack.pairedSfxUri
+                existingTrack.pairedSfxName = importedTrack.pairedSfxName
+                tracksUpdated++
+            } else {
+                allSavedTracks.add(importedTrack)
+                newTracksAdded++
+            }
+        }
+        
+        if (newTracksAdded > 0 || tracksUpdated > 0) {
+            saveTracks(allSavedTracks)
+            notifyServiceCacheRefresh()
+        }
+
         var newPlaylists = 0
         var mergedPlaylists = 0
-        var newTracks = 0
+        var newTracksInPlaylists = 0
 
         importedPlaylists.forEach { importedPlaylist ->
             val existingPlaylist = allPlaylists.find { it.name.equals(importedPlaylist.name, ignoreCase = true) }
@@ -720,13 +750,13 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 val tracksToAdd = importedPlaylist.trackUris.filter { !existingPlaylist.trackUris.contains(it) }
                 if (tracksToAdd.isNotEmpty()) {
                     existingPlaylist.trackUris.addAll(tracksToAdd)
-                    newTracks += tracksToAdd.size
+                    newTracksInPlaylists += tracksToAdd.size
                     mergedPlaylists++
                 }
             } else {
                 allPlaylists.add(importedPlaylist)
                 newPlaylists++
-                newTracks += importedPlaylist.trackUris.size
+                newTracksInPlaylists += importedPlaylist.trackUris.size
             }
         }
 
@@ -738,7 +768,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             binding.txtHeader.text = getString(R.string.playlists_count, allPlaylists.size)
         }
 
-        Toast.makeText(this, "Import complete: $newPlaylists new playlists, $mergedPlaylists merged, $newTracks new tracks", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Import complete: $newPlaylists new playlists, $mergedPlaylists merged. Settings updated for $tracksUpdated tracks.", Toast.LENGTH_LONG).show()
     }
 
 
@@ -2425,7 +2455,16 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         val allRunningThrough = playingList.all { it.runThrough }
         val newState = !allRunningThrough
 
-        playingList.forEach { it.runThrough = newState }
+        playingList.forEach { track ->
+            track.runThrough = newState
+            val allIdx = allSavedTracks.indexOfFirst { it.id == track.id }
+            if (allIdx != -1) {
+                allSavedTracks[allIdx] = track
+            }
+        }
+
+        saveTracks(allSavedTracks)
+        saveActiveListsState(activeLists, currentActiveListIndex)
 
         updateGlobalRunThroughButtonState(newState)
 
@@ -2433,6 +2472,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             trackListAdapter.notifyDataSetChanged()
         }
 
+        notifyServiceCacheRefresh()
         notifyServiceCurrentTrackUpdate()
 
         Toast.makeText(this, if (newState) getString(R.string.global_follow_on_enabled) else getString(R.string.global_follow_on_disabled), Toast.LENGTH_SHORT).show()

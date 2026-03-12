@@ -496,16 +496,23 @@ class TrackListAdapter(
         if (newIndex != currentTrackIndex) {
             val oldIdx = currentTrackIndex
             currentTrackIndex = newIndex
-            if (oldIdx in playlist.indices) notifyItemChanged(oldIdx, "INDEX_UPDATE")
+            if (oldIdx in playlist.indices) {
+                notifyItemChanged(oldIdx)
+            }
             if (newIndex in playlist.indices) {
-                notifyItemChanged(newIndex, "INDEX_UPDATE")
+                notifyItemChanged(newIndex)
             }
         }
     }
 
+    private var currentPlaybackState: Int = android.support.v4.media.session.PlaybackStateCompat.STATE_NONE
+
     fun updatePlaybackState(state: Int) {
-        if (currentTrackIndex in playlist.indices) {
-            notifyItemChanged(currentTrackIndex, "STATE_UPDATE")
+        if (state != currentPlaybackState) {
+            currentPlaybackState = state
+            if (currentTrackIndex in playlist.indices) {
+                notifyItemChanged(currentTrackIndex, "STATE_UPDATE")
+            }
         }
     }
 
@@ -516,6 +523,13 @@ class TrackListAdapter(
                 val recyclerView = activity.findViewById<RecyclerView>(R.id.trackListRecyclerView)
                 val holder = recyclerView?.findViewHolderForAdapterPosition(currentTrackIndex) as? TrackViewHolder
                 holder?.seekBarProgress?.progress = pos.toInt()
+                val track = playlist[currentTrackIndex]
+                if (showTimeRemaining) {
+                    val remaining = (track.durationMs - pos).coerceAtLeast(0)
+                    holder?.durationTextView?.text = "-${formatDuration(remaining)}"
+                } else {
+                    holder?.durationTextView?.text = formatDuration(pos)
+                }
             }
         }
     }
