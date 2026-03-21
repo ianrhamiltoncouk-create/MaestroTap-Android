@@ -62,6 +62,9 @@ class TrackListAdapter(
         val itemContainer: View? = view.findViewById(R.id.trackItemContainer)
         val titleTextView: TextView? = view.findViewById(R.id.trackTitle)
         val durationTextView: TextView? = view.findViewById(R.id.trackDuration)
+        val cueControlsContainer: LinearLayout? = view.findViewById(R.id.cueControlsContainer)
+        val btnCueActionToggle: ImageButton? = view.findViewById(R.id.btnCueActionToggle)
+        val btnCueTarget: Button? = view.findViewById(R.id.btnCueTarget)
         val btnExpandTrim: ImageButton? = view.findViewById(R.id.btnExpandTrim)
         val trimControlsLayout: LinearLayout? = view.findViewById(R.id.trimControlsLayout)
         val rangeSlider: RangeSlider? = view.findViewById(R.id.rangeSliderTrim)
@@ -185,21 +188,55 @@ class TrackListAdapter(
         }
         
         if (isCue) {
-            val type = track.uri.host?.uppercase() ?: "MEDIA"
-            val action = track.uri.pathSegments.getOrNull(0)?.uppercase() ?: ""
-            val target = track.uri.pathSegments.getOrNull(1) ?: "ALL"
+            val host = track.uri.host?.lowercase() ?: "media"
+            val action = track.uri.pathSegments.getOrNull(0)?.lowercase() ?: "start"
+            val target = track.uri.pathSegments.getOrNull(1) ?: "0"
             
-            val iconRes = when(type) {
-                "CAMERA" -> android.graphics.drawable.Icon.createWithResource(context, android.R.drawable.ic_menu_camera)
-                "IMAGE" -> android.graphics.drawable.Icon.createWithResource(context, android.R.drawable.ic_menu_gallery)
-                "VIDEO" -> android.graphics.drawable.Icon.createWithResource(context, android.R.drawable.ic_menu_slideshow)
-                else -> null
+            holder.cueControlsContainer?.visibility = View.VISIBLE
+            holder.durationTextView?.visibility = View.GONE
+            holder.btnExpandTrim?.visibility = View.GONE
+            holder.btnExpandVolume?.visibility = View.GONE
+            holder.seekBarContainer?.visibility = View.GONE
+
+            val actionIcon = when(host) {
+                "camera" -> android.R.drawable.ic_menu_camera
+                "image" -> android.R.drawable.ic_menu_gallery
+                "video" -> android.R.drawable.ic_menu_slideshow
+                else -> android.R.drawable.ic_menu_help
             }
+            holder.btnCueActionToggle?.setImageResource(actionIcon)
+            val actionColor = if (action == "start") Color.GREEN else Color.RED
+            holder.btnCueActionToggle?.colorFilter = PorterDuffColorFilter(actionColor, PorterDuff.Mode.SRC_IN)
             
-            holder.titleTextView?.text = "$type $target: $action"
-            holder.titleTextView?.setTextColor(if (action == "START") Color.GREEN else Color.RED)
-            holder.durationTextView?.text = "[CUE]"
+            holder.btnCueTarget?.text = if (target == "0") "ALL" else target
+
+            holder.btnCueActionToggle?.setOnClickListener {
+                val newAction = if (action == "start") "stop" else "start"
+                val newUri = android.net.Uri.parse("maestrotap://$host/$newAction/$target")
+                track.uri = newUri
+                track.title = "[${host.uppercase()} ${if(target=="0")"ALL" else target} ${newAction.uppercase()}] Media Cue"
+                notifyItemChanged(position, "STATE_UPDATE")
+                listener.onTrackUpdated(position, track)
+            }
+
+            holder.btnCueTarget?.setOnClickListener {
+                val currentId = target.toIntOrNull() ?: 0
+                val nextId = (currentId + 1) % 5
+                val newUri = android.net.Uri.parse("maestrotap://$host/$action/$nextId")
+                track.uri = newUri
+                track.title = "[${host.uppercase()} ${if(nextId==0)"ALL" else nextId} ${action.uppercase()}] Media Cue"
+                notifyItemChanged(position, "STATE_UPDATE")
+                listener.onTrackUpdated(position, track)
+            }
+
+            holder.titleTextView?.text = track.title
+            holder.titleTextView?.setTextColor(actionColor)
         } else {
+            holder.cueControlsContainer?.visibility = View.GONE
+            holder.durationTextView?.visibility = View.VISIBLE
+            holder.btnExpandTrim?.visibility = View.VISIBLE
+            holder.btnExpandVolume?.visibility = View.VISIBLE
+            
             holder.titleTextView?.setTextColor(if (isCurrent) whiteColor else defaultTextColor)
             holder.durationTextView?.setTextColor(if (isCurrent) whiteColor else grayColor)
         }
@@ -231,24 +268,40 @@ class TrackListAdapter(
     }
 
     private fun bindNowPlayingControls(holder: TrackViewHolder, track: Track, position: Int, isCurrent: Boolean) {
+        val isCue = track.uri.scheme == "maestrotap"
+        
         holder.allTracksControlsContainer?.visibility = View.GONE
         holder.trackControlsContainer?.visibility = View.VISIBLE
-        holder.btnExpandTrim?.visibility = View.VISIBLE
-        holder.btnExpandVolume?.visibility = View.VISIBLE
-        holder.btnLinkSfx?.visibility = View.VISIBLE
         
-        val isTrimExpanded = position == expandedTrimPosition
-        val isVolumeExpanded = position == expandedVolumePosition
-        
-        if (isCurrent) {
-            holder.trimControlsLayout?.visibility = View.GONE
-            holder.seekBarContainer?.visibility = View.VISIBLE
-            holder.seekBarProgress?.max = track.durationMs.toInt()
-        } else {
+        if (isCue) {
+            holder.btnExpandTrim?.visibility = View.GONE
+            holder.btnExpandVolume?.visibility = View.GONE
+            holder.btnLinkSfx?.visibility = View.GONE
+            holder.btnLoop?.visibility = View.GONE
+            holder.btnRunThrough?.visibility = View.GONE
             holder.seekBarContainer?.visibility = View.GONE
-            holder.trimControlsLayout?.visibility = if (isTrimExpanded) View.VISIBLE else View.GONE
+            holder.trimControlsLayout?.visibility = View.GONE
+            holder.volumeControlsLayout?.visibility = View.GONE
+        } else {
+            holder.btnExpandTrim?.visibility = View.VISIBLE
+            holder.btnExpandVolume?.visibility = View.VISIBLE
+            holder.btnLinkSfx?.visibility = View.VISIBLE
+            holder.btnLoop?.visibility = View.VISIBLE
+            holder.btnRunThrough?.visibility = View.VISIBLE
+            
+            val isTrimExpanded = position == expandedTrimPosition
+            val isVolumeExpanded = position == expandedVolumePosition
+            
+            if (isCurrent) {
+                holder.trimControlsLayout?.visibility = View.GONE
+                holder.seekBarContainer?.visibility = View.VISIBLE
+                holder.seekBarProgress?.max = track.durationMs.toInt()
+            } else {
+                holder.seekBarContainer?.visibility = View.GONE
+                holder.trimControlsLayout?.visibility = if (isTrimExpanded) View.VISIBLE else View.GONE
+            }
+            holder.volumeControlsLayout?.visibility = if (isVolumeExpanded) View.VISIBLE else View.GONE
         }
-        holder.volumeControlsLayout?.visibility = if (isVolumeExpanded) View.VISIBLE else View.GONE
 
         val purpleColor = ContextCompat.getColor(holder.itemView.context, R.color.purple_button)
         val grayColor = ContextCompat.getColor(holder.itemView.context, R.color.light_gray)
@@ -294,42 +347,54 @@ class TrackListAdapter(
             }
         }
 
-        holder.btnDeleteTrack?.setOnTouchListener(object : View.OnTouchListener {
-            private val handler = android.os.Handler(android.os.Looper.getMainLooper())
-            private var isDeleted = false
-            private val runnable = Runnable {
+        // --- FIXED DELETE LOGIC ---
+        if (isCue) {
+            // For cues, use simple tap to delete
+            holder.btnDeleteTrack?.setOnTouchListener(null)
+            holder.btnDeleteTrack?.setOnClickListener {
                 val pos = holder.bindingAdapterPosition
-                if (pos != RecyclerView.NO_POSITION) {
-                    isDeleted = true
-                    holder.btnDeleteTrack.animate().cancel()
-                    holder.btnDeleteTrack.scaleX = 1.0f
-                    holder.btnDeleteTrack.scaleY = 1.0f
-                    listener.onTrackDeleteClicked(pos)
-                }
+                if (pos != RecyclerView.NO_POSITION) listener.onTrackDeleteClicked(pos)
             }
+        } else {
+            // For audio tracks, use a shorter, more responsive hold
+            holder.btnDeleteTrack?.setOnClickListener(null)
+            holder.btnDeleteTrack?.setOnTouchListener(object : View.OnTouchListener {
+                private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                private var isDeleted = false
+                private val runnable = Runnable {
+                    val pos = holder.bindingAdapterPosition
+                    if (pos != RecyclerView.NO_POSITION) {
+                        isDeleted = true
+                        holder.btnDeleteTrack.animate().cancel()
+                        holder.btnDeleteTrack.scaleX = 1.0f
+                        holder.btnDeleteTrack.scaleY = 1.0f
+                        listener.onTrackDeleteClicked(pos)
+                    }
+                }
 
-            override fun onTouch(v: View?, event: MotionEvent?): Boolean {
-                when (event?.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        isDeleted = false
-                        v?.parent?.requestDisallowInterceptTouchEvent(true)
-                        handler.postDelayed(runnable, 2000)
-                        v?.animate()?.scaleX(1.2f)?.scaleY(1.2f)?.setDuration(2000)?.start()
-                        return true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        handler.removeCallbacks(runnable)
-                        if (!isDeleted) {
-                            v?.animate()?.cancel()
-                            v?.animate()?.scaleX(1.0f)?.scaleY(1.0f)?.setDuration(200)?.start()
+                override fun onTouch(v: View?, event: MotionEvent?): Boolean {
+                    when (event?.action) {
+                        MotionEvent.ACTION_DOWN -> {
+                            isDeleted = false
+                            v?.parent?.requestDisallowInterceptTouchEvent(true)
+                            handler.postDelayed(runnable, 800) // Reduced to 800ms for responsiveness
+                            v?.animate()?.scaleX(1.3f)?.scaleY(1.3f)?.setDuration(800)?.start()
+                            return true
                         }
-                        v?.parent?.requestDisallowInterceptTouchEvent(false)
-                        return true
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            handler.removeCallbacks(runnable)
+                            if (!isDeleted) {
+                                v?.animate()?.cancel()
+                                v?.animate()?.scaleX(1.0f)?.scaleY(1.0f)?.setDuration(200)?.start()
+                            }
+                            v?.parent?.requestDisallowInterceptTouchEvent(false)
+                            return true
+                        }
                     }
+                    return false
                 }
-                return false
-            }
-        })
+            })
+        }
 
         if (isCurrent && holder.seekBarProgress != null) {
             holder.seekBarProgress.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {

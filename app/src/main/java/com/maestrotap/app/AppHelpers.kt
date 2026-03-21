@@ -10,8 +10,8 @@ import org.json.JSONObject
 
 /* ------------ Model ------------ */
 data class Track(
-    val uri: Uri,
-    val title: String = "Track",
+    var uri: Uri,
+    var title: String = "Track",
     var startMs: Long = 0,
     var endMs: Long? = null,
     var isLooping: Boolean = false,

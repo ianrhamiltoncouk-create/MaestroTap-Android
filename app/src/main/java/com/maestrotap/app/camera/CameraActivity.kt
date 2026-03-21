@@ -149,16 +149,31 @@ fun AppContent(onAddCueTrack: (String, Int, String) -> Unit = {_,_,_->}, onBack:
 }
 
 @Composable
+fun ToolButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().height(60.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = color.copy(alpha = 0.15f), contentColor = color),
+        border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.5f))
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Start, modifier = Modifier.fillMaxWidth()) {
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(24.dp))
+            Spacer(modifier = Modifier.width(16.dp))
+            Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            Spacer(modifier = Modifier.weight(1f))
+            Icon(imageVector = Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp), tint = color.copy(alpha = 0.4f))
+        }
+    }
+}
+
+@Composable
 fun MediaDashboardScreen(
     onSelectSender: () -> Unit,
     onSelectReceiver: () -> Unit,
     onAddCueTrack: (String, Int, String) -> Unit = {_,_,_->},
     onBack: () -> Unit = {}
 ) {
-    var selectedType by remember { mutableStateOf("Camera") }
-    var selectedAction by remember { mutableStateOf("Start") }
-    var selectedTarget by remember { mutableStateOf(1) }
-
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -171,99 +186,41 @@ fun MediaDashboardScreen(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Button(
                 onClick = onSelectSender, 
-                modifier = Modifier.weight(1f).height(60.dp),
+                modifier = Modifier.weight(1f).height(65.dp),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Live Camera", style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Text("LIVE CAMERA", style = MaterialTheme.typography.labelLarge)
                 }
             }
             Button(
                 onClick = onSelectReceiver, 
-                modifier = Modifier.weight(1f).height(60.dp),
+                modifier = Modifier.weight(1f).height(65.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Projector", style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Text("PROJECTOR", style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(40.dp))
-        
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            tonalElevation = 4.dp,
-            border = androidx.compose.foundation.BorderStroke(1.dp, Color.Gray.copy(alpha = 0.3f))
-        ) {
-            Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("CUE GENERATOR", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(48.dp))
+        Text("STAGE TOOLBOX", style = MaterialTheme.typography.labelLarge, color = Color.Gray)
+        Spacer(modifier = Modifier.height(16.dp))
 
-                // TYPE SELECTOR
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf("Camera", "Image", "Video").forEach { type ->
-                        val isSelected = selectedType == type
-                        Button(
-                            onClick = { selectedType = type },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                containerColor = if (isSelected) MaterialTheme.colorScheme.primary else Color.DarkGray
-                            )
-                        ) { Text(type, style = MaterialTheme.typography.bodySmall) }
-                    }
-                }
-                
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // ACTION SELECTOR
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf("Start", "Stop").forEach { action ->
-                        val isSelected = selectedAction == action
-                        Button(
-                            onClick = { selectedAction = action },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                containerColor = if (isSelected) (if(action=="Start") Color(0xFF4CAF50) else Color(0xFFE91E63)) else Color.DarkGray
-                            )
-                        ) { Text(action, style = MaterialTheme.typography.bodySmall) }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                // TARGET SELECTOR
-                Text("Target ID", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    (1..4).forEach { id ->
-                        val isSelected = selectedTarget == id
-                        androidx.compose.material3.OutlinedButton(
-                            onClick = { selectedTarget = id },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            border = androidx.compose.foundation.BorderStroke(2.dp, if(isSelected) MaterialTheme.colorScheme.primary else Color.Transparent),
-                            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-                                containerColor = if(isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f) else Color.DarkGray.copy(alpha = 0.2f)
-                            )
-                        ) { Text(id.toString()) }
-                    }
-                }
-                
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Button(
-                    onClick = { onAddCueTrack(selectedType.lowercase(), selectedTarget, selectedAction.lowercase()) },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(25.dp)
-                ) {
-                    Text("INSERT INTO PLAYLIST", style = MaterialTheme.typography.titleSmall)
-                }
+        // Tool Buttons
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ToolButton(text = "ADD CAMERA CUE", icon = Icons.Default.Refresh, color = Color(0xFF4CAF50)) {
+                onAddCueTrack("camera", 1, "start")
+            }
+            ToolButton(text = "ADD IMAGE CUE", icon = Icons.Default.Settings, color = Color(0xFF2196F3)) {
+                onAddCueTrack("image", 1, "start")
+            }
+            ToolButton(text = "ADD VIDEO CUE", icon = Icons.Default.Settings, color = Color(0xFFFF9800)) {
+                onAddCueTrack("video", 1, "start")
             }
         }
 
