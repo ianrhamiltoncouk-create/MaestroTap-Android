@@ -43,13 +43,13 @@ object CameraStateStore {
 }
 @Composable
 fun IntegratedCameraUI(
-    onAddCameraTrack: () -> Unit,
+    onAddCueTrack: (String, Int, String) -> Unit,
     onClose: () -> Unit
 ) {
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             // Re-use the existing AppContent but with added functionality
-            AppContent(onAddCameraTrack = onAddCameraTrack, onBack = onClose)
+            AppContent(onAddCueTrack = onAddCueTrack, onBack = onClose)
         }
     }
 }

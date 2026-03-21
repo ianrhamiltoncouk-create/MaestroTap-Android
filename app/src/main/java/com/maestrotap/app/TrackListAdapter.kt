@@ -80,8 +80,6 @@ class TrackListAdapter(
         val btnDeleteFromPlaylist: ImageButton? = view.findViewById(R.id.btnDeleteFromPlaylist)
         val btnAddToSpecificPlaylist: Button? = view.findViewById(R.id.btnAddToSpecificPlaylist)
         val btnDeleteMaster: ImageButton? = view.findViewById(R.id.btnDeleteMaster)
-        val btnCameraToggle: ImageButton? = view.findViewById(R.id.btnCameraToggle)
-        val txtCameraId: TextView? = view.findViewById(R.id.txtCameraId)
         val btnLinkSfx: ImageButton? = view.findViewById(R.id.btnLinkSfx)
         val trackCheckbox: android.widget.CheckBox? = view.findViewById(R.id.trackCheckbox)
         val seekBarProgress: SeekBar? = view.findViewById(R.id.seekBarProgress)
@@ -155,15 +153,7 @@ class TrackListAdapter(
                     val context = holder.itemView.context
                     val purpleColor = ContextCompat.getColor(context, R.color.purple_button)
                     val grayColor = ContextCompat.getColor(context, R.color.light_gray)
-                    val greenColor = android.graphics.Color.GREEN
-                    val redColor = android.graphics.Color.RED
 
-                    val cameraColor = when(track.cameraCommand) {
-                        1 -> greenColor
-                        2 -> redColor
-                        else -> grayColor
-                    }
-                    holder.btnCameraToggle?.colorFilter = PorterDuffColorFilter(cameraColor, PorterDuff.Mode.SRC_IN)
                     holder.btnLoop?.colorFilter = PorterDuffColorFilter(if (track.isLooping) purpleColor else grayColor, PorterDuff.Mode.SRC_IN)
                     holder.btnRunThrough?.colorFilter = PorterDuffColorFilter(if (track.runThrough) purpleColor else grayColor, PorterDuff.Mode.SRC_IN)
                 }
@@ -188,26 +178,7 @@ class TrackListAdapter(
         holder.titleTextView?.setTextColor(if (isCurrent) whiteColor else defaultTextColor)
         holder.durationTextView?.setTextColor(if (isCurrent) whiteColor else grayColor)
 
-        // --- CAMERA ICON COLOR REFRESH ---
-        val greenColor = android.graphics.Color.GREEN
-        val redColor = android.graphics.Color.RED
-        val cameraColor = when(track.cameraCommand) {
-            1 -> greenColor
-            2 -> redColor
-            else -> grayColor
-        }
-        holder.btnCameraToggle?.colorFilter = PorterDuffColorFilter(cameraColor, PorterDuff.Mode.SRC_IN)
-        
-        if (track.cameraCommand != 0) {
-            holder.txtCameraId?.visibility = View.VISIBLE
-            holder.txtCameraId?.text = if (track.cameraTargetId == 0) "ALL" else "C${track.cameraTargetId}"
-        } else {
-            holder.txtCameraId?.visibility = View.GONE
-        }
-        // ---------------------------------
-        
-        if (isCurrent) {
-            // Countdown/Progress toggle
+        if (isCurrent) {            // Countdown/Progress toggle
             val currentPos = (listener as? MainActivity)?.getCurrentPlaybackPos() ?: 0L
             
             // Sync SeekBar state here too
@@ -238,7 +209,6 @@ class TrackListAdapter(
         holder.trackControlsContainer?.visibility = View.VISIBLE
         holder.btnExpandTrim?.visibility = View.VISIBLE
         holder.btnExpandVolume?.visibility = View.VISIBLE
-        holder.btnCameraToggle?.visibility = View.VISIBLE
         holder.btnLinkSfx?.visibility = View.VISIBLE
         
         val isTrimExpanded = position == expandedTrimPosition
@@ -256,31 +226,6 @@ class TrackListAdapter(
 
         val purpleColor = ContextCompat.getColor(holder.itemView.context, R.color.purple_button)
         val grayColor = ContextCompat.getColor(holder.itemView.context, R.color.light_gray)
-
-        holder.btnCameraToggle?.setOnClickListener {
-            val pos = holder.bindingAdapterPosition
-            if (pos != RecyclerView.NO_POSITION && pos < playlist.size) {
-                // Simple Toggle: 0 (Gray/None) -> 1 (Green/Active) -> 0
-                val currentCmd = playlist[pos].cameraCommand
-                playlist[pos].cameraCommand = if (currentCmd == 1) 0 else 1
-                notifyItemChanged(pos, "STATE_UPDATE")
-                listener.onTrackUpdated(pos, playlist[pos])
-            }
-        }
-
-        holder.btnCameraToggle?.setOnLongClickListener {
-            val pos = holder.bindingAdapterPosition
-            if (pos != RecyclerView.NO_POSITION && pos < playlist.size) {
-                // Cycle target ID: 0 (Broadcast) -> 1 -> 2 -> 3 -> 4 -> 0
-                val currentId = playlist[pos].cameraTargetId
-                playlist[pos].cameraTargetId = (currentId + 1) % 5
-                val idMsg = if (playlist[pos].cameraTargetId == 0) "Broadcast (All)" else "Targeting Camera ${playlist[pos].cameraTargetId}"
-                android.widget.Toast.makeText(holder.itemView.context, idMsg, android.widget.Toast.LENGTH_SHORT).show()
-                notifyItemChanged(pos, "STATE_UPDATE")
-                listener.onTrackUpdated(pos, playlist[pos])
-            }
-            true
-        }
 
         holder.btnLinkSfx?.setOnClickListener {
             val pos = holder.bindingAdapterPosition

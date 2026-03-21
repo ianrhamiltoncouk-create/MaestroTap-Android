@@ -344,8 +344,8 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                     
                     // Auto-switch to Camera tab if a video track starts
                     if (trackTitle.contains("[CAMERA_ON]") || trackTitle.contains("START_CAMERA") || trackTitle.contains("VIDEO TRACK")) {
-                        if (activeTab != binding.tabCamera) {
-                            setActiveTab(binding.tabCamera)
+                        if (activeTab != binding.tabMedia) {
+                            setActiveTab(binding.tabMedia)
                         }
                     }
                 } else {
@@ -353,7 +353,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                     
                     // Auto-switch back to Controls if a video track stops/pauses
                     if (trackTitle.contains("[CAMERA_ON]") || trackTitle.contains("START_CAMERA") || trackTitle.contains("VIDEO TRACK")) {
-                        if (activeTab == binding.tabCamera && newState != PlaybackStateCompat.STATE_PLAYING) {
+                        if (activeTab == binding.tabMedia && newState != PlaybackStateCompat.STATE_PLAYING) {
                             setActiveTab(binding.tabControls)
                         }
                     }
@@ -565,7 +565,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             binding.tabTracks.setOnClickListener { view: View -> setActiveTab(view as TextView) }
             binding.varBtnAdd.setOnClickListener { view: View -> setActiveTab(view as TextView) }
             binding.tabPlaylists.setOnClickListener { view: View -> viewingPlaylist = null; setActiveTab(view as TextView) }
-            binding.tabCamera.setOnClickListener { view: View -> setActiveTab(view as TextView) }
+            binding.tabMedia.setOnClickListener { view: View -> setActiveTab(view as TextView) }
             binding.txtHeader.setOnClickListener { handleHeaderClick() }
             binding.appTitle.setOnLongClickListener {
                 showPromoCodeDialog()
@@ -666,19 +666,20 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 setViewCompositionStrategy(androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnLifecycleDestroyed(this@MainActivity))
                 setContent {
                     com.maestrotap.app.camera.IntegratedCameraUI(
-                    onAddCameraTrack = {
-                        val cameraTrack = Track(
-                            uri = Uri.parse("maestrotap://camera"),
-                            title = "[CAMERA_ON] Camera Stream",
+                    onAddCueTrack = { type, targetId, action ->
+                        val cueUri = Uri.parse("maestrotap://$type/$action/$targetId")
+                        val cueTrack = Track(
+                            uri = cueUri,
+                            title = "[${type.uppercase()} $targetId ${action.uppercase()}] Media Cue",
                             durationMs = 0L
                         )
-                        if (allSavedTracks.none { it.uri == cameraTrack.uri }) {
-                            allSavedTracks.add(cameraTrack)
+                        if (allSavedTracks.none { it.uri == cueTrack.uri }) {
+                            allSavedTracks.add(cueTrack)
                             saveTracks(allSavedTracks)
                             notifyServiceCacheRefresh()
                         }
-                        addTrackToSpecificActiveList(cameraTrack, 0)
-                        Toast.makeText(this@MainActivity, "Added Camera Track to Queue", Toast.LENGTH_SHORT).show()
+                        addTrackToSpecificActiveList(cueTrack, 0)
+                        Toast.makeText(this@MainActivity, "Added ${type.uppercase()} $action to Queue", Toast.LENGTH_SHORT).show()
                     },
                     onClose = {
                         setActiveTab(binding.tabControls)
@@ -1483,7 +1484,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             toggleMultiSelectMode()
         }
 
-        listOf(binding.tabControls,binding.tabTracks, binding.varBtnAdd, binding.tabPlaylists, binding.tabCamera).forEach {
+        listOf(binding.tabControls,binding.tabTracks, binding.varBtnAdd, binding.tabPlaylists, binding.tabMedia).forEach {
             it.setTextColor(ContextCompat.getColor(this, R.color.light_gray))
             it.setTypeface(null, android.graphics.Typeface.NORMAL)
         }
@@ -1495,7 +1496,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         val isTracks = activeTabView ==binding.tabTracks
         val isAdd = activeTabView == binding.varBtnAdd
         val isPlaylists = activeTabView == binding.tabPlaylists
-        val isCamera = activeTabView == binding.tabCamera
+        val isCamera = activeTabView == binding.tabMedia
 
         if (!isControls && !isCamera) {
             setSwitchArmed(false)

@@ -115,9 +115,9 @@
                 android:text="@string/playlists" />
 
             <TextView
-                android:id="@+id/tabCamera"
+                android:id="@+id/tabMedia"
                 style="@style/TabStyle"
-                android:text="Camera" />
+                android:text="Media" />
         </LinearLayout>
 
         <RelativeLayout

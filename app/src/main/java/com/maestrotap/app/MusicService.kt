@@ -701,10 +701,10 @@ class MusicService : LifecycleService() {
             p.seekTo(currentStartMs.toInt())
             p.setVolume(currentVolume, currentVolume)
             updatePlaybackState(PlaybackStateCompat.STATE_PAUSED); true
-        } catch (e: Exception) { 
-            // If it's a dummy camera URI and fails to load, we still want to count it as 'prepared' so the trigger fires
-            if (uri.toString().startsWith("maestrotap://camera")) {
-                Log.d(TAG, "prepareIfNeeded: Succesfully prepared dummy camera track")
+        } catch (e: Exception) {
+            // If it's a media cue URI and fails to load audio, we still want to count it as 'prepared' so the trigger fires
+            if (uri.scheme == "maestrotap") {
+                Log.d(TAG, "prepareIfNeeded: Successfully prepared media cue track")
                 isPrepared = true
                 lastLoadedTrackId = trackId
                 updateMetadataFor(trackId)
@@ -712,10 +712,9 @@ class MusicService : LifecycleService() {
                 true
             } else {
                 Log.e(TAG, "prepareIfNeeded: Failed to load real track", e)
-                isPrepared = false; updatePlaybackState(PlaybackStateCompat.STATE_ERROR); false 
+                isPrepared = false; updatePlaybackState(PlaybackStateCompat.STATE_ERROR); false
             }
-        }
-    }
+        }    }
 
     private fun scheduleEndTrimCheck() {
         handler.removeCallbacks(endTrimChecker)
@@ -768,42 +767,52 @@ class MusicService : LifecycleService() {
             }
         }
     }
-    private fun checkCameraCommandTrigger() {
-        if (currentIndex !in playlistTrackIds.indices) return
-        val trackId = playlistTrackIds[currentIndex]
-        val trackData = tracksCache[trackId] ?: applicationContext.loadTracks().find { it.id == trackId }
+    private fun executeMediaCue(uri: Uri) {
+        Log.d(TAG, "Executing media cue: $uri")
+        val host = uri.host ?: return // "camera", "image", "video"
+        val pathSegments = uri.pathSegments // ["start", "1"] or ["stop", "0"]
+        if (pathSegments.size < 2) return
 
-        val title = currentTrackTitle.uppercase().trim()
-        // 1 = Active/Green, 0 = Inactive/Gray
-        val isGreenTrack = trackData?.cameraCommand == 1 || title.contains("[CAMERA_ON]") || title.contains("START_CAMERA") || title.contains("VIDEO TRACK")
+        val action = pathSegments[0].uppercase() // "START" or "STOP"
+        val targetId = pathSegments[1].toIntOrNull() ?: 0
 
-        val targetId = trackData?.cameraTargetId ?: 0 
-
-        Log.d(TAG, "checkCameraCommandTrigger: isGreen=$isGreenTrack, target=$targetId")
-
-        if (isGreenTrack) {
-            if (lastCameraTargetId != targetId && lastCameraTargetId != -1) {
-                // Switching cameras, stop the previous one first
-                sendCameraCommand("STOP_CAMERA", lastCameraTargetId)
-                // Small delay to ensure STOP is processed by StateFlow and network before START is sent
-                handler.postDelayed({
-                    sendCameraCommand("START_CAMERA", targetId)
-                }, 500)
+        val commandBase = "${action}_${host.uppercase()}" // e.g., "START_CAMERA", "STOP_IMAGE"
+        
+        if (host == "camera") {
+            if (action == "START") {
+                if (lastCameraTargetId != targetId && lastCameraTargetId != -1) {
+                    sendCameraCommand("STOP_CAMERA", lastCameraTargetId)
+                    handler.postDelayed({ sendCameraCommand(commandBase, targetId) }, 500)
+                } else {
+                    sendCameraCommand(commandBase, targetId)
+                }
+                lastCameraTargetId = targetId
             } else {
-                // Send network command for remote and local phones listening on UDP 9999
-                sendCameraCommand("START_CAMERA", targetId)
+                sendCameraCommand("STOP_CAMERA", 0)
+                lastCameraTargetId = -1
             }
-            lastCameraTargetId = targetId
         } else {
-            // Send network command for remote and local phones listening on UDP 9999
-            sendCameraCommand("STOP_CAMERA", 0) // Broadcast stop to all
-            lastCameraTargetId = -1
+            // For IMAGE and VIDEO, just send the command
+            sendCameraCommand(commandBase, targetId)
         }
     }
 
     private fun playInternal(withFade: Boolean) {
-        checkCameraCommandTrigger()
         if (!prepareIfNeeded() || !requestFocus()) return
+        
+        val uri = currentTrackUri
+        if (uri?.scheme == "maestrotap") {
+            // Execute the cue
+            executeMediaCue(uri)
+            
+            // Auto advance or pause
+            if (currentRunThrough || isGlobalRunThroughEnabled) {
+                nextInternal(true)
+            } else {
+                nextInternal(false)
+            }
+            return
+        }
         
         player?.let {
             if (currentFadedVolume < 0f) {
@@ -881,12 +890,6 @@ class MusicService : LifecycleService() {
         }
     }
 
-    private fun turnOffCamera() {
-        stopStreamInBackground()
-        sendCameraCommand("STOP_CAMERA", 0)
-        lastCameraTargetId = -1
-    }
-
     private fun nextInternal(autoStart: Boolean) {
         if (playlistTrackIds.isEmpty()) return
         if (!advanceIndex(1)) { stopInternal(true); return }
@@ -895,7 +898,6 @@ class MusicService : LifecycleService() {
         if (autoStart) {
             playInternal(false)
         } else {
-            checkCameraCommandTrigger()
             prepareIfNeeded()
             updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
         }
@@ -909,7 +911,6 @@ class MusicService : LifecycleService() {
         if (autoStart) {
             playInternal(false)
         } else {
-            checkCameraCommandTrigger()
             prepareIfNeeded()
             updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
         }

@@ -88,10 +88,10 @@ enum class AppMode { SENDER, RECEIVER }
 
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
-fun AppContent(onAddCameraTrack: () -> Unit = {}, onBack: () -> Unit = {}) {
+fun AppContent(onAddCueTrack: (String, Int, String) -> Unit = {_,_,_->}, onBack: () -> Unit = {}) {
     val activity = LocalContext.current as? ComponentActivity
     var isPipMode by remember { mutableStateOf(activity?.isInPictureInPictureMode == true) }
-    
+
     DisposableEffect(activity) {
         val observer = Consumer<androidx.core.app.PictureInPictureModeChangedInfo> { info ->
             isPipMode = info.isInPictureInPictureMode
@@ -112,7 +112,7 @@ fun AppContent(onAddCameraTrack: () -> Unit = {}, onBack: () -> Unit = {}) {
     }
 
     val requiredPermissions = mutableListOf(
-        Manifest.permission.CAMERA, 
+        Manifest.permission.CAMERA,
         Manifest.permission.RECORD_AUDIO,
         Manifest.permission.ACCESS_FINE_LOCATION,
         Manifest.permission.ACCESS_COARSE_LOCATION
@@ -120,7 +120,7 @@ fun AppContent(onAddCameraTrack: () -> Unit = {}, onBack: () -> Unit = {}) {
     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
         requiredPermissions.add(Manifest.permission.NEARBY_WIFI_DEVICES)
     }
-    
+
     val permissionState = rememberMultiplePermissionsState(permissions = requiredPermissions)
 
     if (permissionState.allPermissionsGranted) {
@@ -132,12 +132,12 @@ fun AppContent(onAddCameraTrack: () -> Unit = {}, onBack: () -> Unit = {}) {
                 CameraStateStore.appMode = AppMode.SENDER
             }
         }
-        
+
         when (appModeState) {
-            null -> ModeSelectionScreen(
+            null -> MediaDashboardScreen(
                 onSelectSender = { CameraStateStore.appMode = AppMode.SENDER },
                 onSelectReceiver = { CameraStateStore.appMode = AppMode.RECEIVER },
-                onAddCameraTrack = onAddCameraTrack,
+                onAddCueTrack = onAddCueTrack,
                 onBack = onBack
             )
             AppMode.SENDER -> MainScreen(onBack = { CameraStateStore.appMode = null })
@@ -149,12 +149,16 @@ fun AppContent(onAddCameraTrack: () -> Unit = {}, onBack: () -> Unit = {}) {
 }
 
 @Composable
-fun ModeSelectionScreen(
-    onSelectSender: () -> Unit, 
+fun MediaDashboardScreen(
+    onSelectSender: () -> Unit,
     onSelectReceiver: () -> Unit,
-    onAddCameraTrack: () -> Unit = {},
+    onAddCueTrack: (String, Int, String) -> Unit = {_,_,_->},
     onBack: () -> Unit = {}
 ) {
+    var selectedType by remember { mutableStateOf("Camera") }
+    var selectedAction by remember { mutableStateOf("Start") }
+    var selectedTarget by remember { mutableStateOf(1) }
+
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.Center,
@@ -162,20 +166,47 @@ fun ModeSelectionScreen(
     ) {
         Text("StageCast Live", style = MaterialTheme.typography.headlineLarge)
         Spacer(modifier = Modifier.height(32.dp))
-        Button(onClick = onSelectSender, modifier = Modifier.fillMaxWidth(0.8f).height(60.dp)) {
+        Button(onClick = onSelectSender, modifier = Modifier.fillMaxWidth(0.8f).height(50.dp)) {
             Text("Use as Camera (Stream)", style = MaterialTheme.typography.titleMedium)
         }
         Spacer(modifier = Modifier.height(16.dp))
-        Button(onClick = onSelectReceiver, modifier = Modifier.fillMaxWidth(0.8f).height(60.dp)) {
+        Button(onClick = onSelectReceiver, modifier = Modifier.fillMaxWidth(0.8f).height(50.dp)) {
             Text("Use as Projector (Receive)", style = MaterialTheme.typography.titleMedium)
         }
+
         Spacer(modifier = Modifier.height(32.dp))
-        Button(onClick = onBack, modifier = Modifier.fillMaxWidth(0.8f).height(60.dp)) {
+        Text("Add Media Cue to Playlist", style = MaterialTheme.typography.titleMedium)
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth(0.9f)) {
+            Button(onClick = { selectedType = "Camera" }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (selectedType=="Camera") MaterialTheme.colorScheme.primary else Color.Gray)) { Text("Camera") }
+            Button(onClick = { selectedType = "Image" }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (selectedType=="Image") MaterialTheme.colorScheme.primary else Color.Gray)) { Text("Image") }
+            Button(onClick = { selectedType = "Video" }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (selectedType=="Video") MaterialTheme.colorScheme.primary else Color.Gray)) { Text("Video") }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth(0.9f)) {
+            Button(onClick = { selectedAction = "Start" }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (selectedAction=="Start") MaterialTheme.colorScheme.primary else Color.Gray)) { Text("Start") }
+            Button(onClick = { selectedAction = "Stop" }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (selectedAction=="Stop") MaterialTheme.colorScheme.primary else Color.Gray)) { Text("Stop") }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth(0.9f), verticalAlignment = Alignment.CenterVertically) {
+            Text("Target ID: ")
+            Button(onClick = { selectedTarget = 1 }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (selectedTarget==1) MaterialTheme.colorScheme.primary else Color.Gray)) { Text("1") }
+            Button(onClick = { selectedTarget = 2 }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (selectedTarget==2) MaterialTheme.colorScheme.primary else Color.Gray)) { Text("2") }
+            Button(onClick = { selectedTarget = 3 }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (selectedTarget==3) MaterialTheme.colorScheme.primary else Color.Gray)) { Text("3") }
+            Button(onClick = { selectedTarget = 4 }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (selectedTarget==4) MaterialTheme.colorScheme.primary else Color.Gray)) { Text("4") }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        Button(onClick = { onAddCueTrack(selectedType.lowercase(), selectedTarget, selectedAction.lowercase()) }, modifier = Modifier.fillMaxWidth(0.8f).height(50.dp)) {
+            Text("Add Cue to Current Playlist", style = MaterialTheme.typography.titleMedium)
+        }
+
+        Spacer(modifier = Modifier.height(32.dp))
+        Button(onClick = onBack, modifier = Modifier.fillMaxWidth(0.8f).height(50.dp)) {
             Text("Back to Music Controls", style = MaterialTheme.typography.titleMedium)
         }
     }
 }
-
 @Composable
 fun MainScreen(onBack: () -> Unit) {
     val context = LocalContext.current
