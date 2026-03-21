@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
@@ -11,8 +12,8 @@ android {
         applicationId = "com.maestrotap.app" // Ensure this matches your package name
         minSdk = 26 // <-- Updated value to fix adaptive icon error
         targetSdk = 35 // Or your target SDK version
-        versionCode = 40
-        versionName = "1.0.33"
+        versionCode = 41
+        versionName = "1.0.34"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -41,6 +42,11 @@ android {
 
     buildFeatures {
         viewBinding = true
+        compose = true
+    }
+
+    composeOptions {
+        kotlinCompilerExtensionVersion = "1.5.7"
     }
 
     bundle {
@@ -76,6 +82,7 @@ dependencies {
     // Lifecycle dependencies for lifecycleScope
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.2")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.2")
+    implementation("androidx.lifecycle:lifecycle-service:2.8.2")
 
     // Material library for RangeSlider
     implementation("com.google.android.material:material:1.11.0") // Or latest version
@@ -92,6 +99,34 @@ dependencies {
 
     // For enableEdgeToEdge()
     implementation("androidx.activity:activity-ktx:1.9.0")
+
+    // Jetpack Compose
+    implementation("androidx.activity:activity-compose:1.8.1")
+    implementation(platform("androidx.compose:compose-bom:2024.05.00"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.material3:material3")
+
+    // CameraX
+    val cameraxVersion = "1.3.1"
+    implementation("androidx.camera:camera-core:$cameraxVersion")
+    implementation("androidx.camera:camera-camera2:$cameraxVersion")
+    implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
+    implementation("androidx.camera:camera-view:$cameraxVersion")
+    implementation("androidx.camera:camera-extensions:$cameraxVersion")
+
+    // Permissions
+    implementation ("com.google.accompanist:accompanist-permissions:0.34.0")
+
+    // Concurrency for CameraX ListenableFuture
+    implementation("androidx.concurrent:concurrent-futures-ktx:1.1.0")
+
+    // Google ML Kit for QR Code Scanning
+    implementation("com.google.mlkit:barcode-scanning:17.2.0")
+    
+    // ZXing for generating QR Codes
+    implementation("com.google.zxing:core:3.5.3")
 
 
     // Add other dependencies your project uses (e.g., lifecycle, testing)

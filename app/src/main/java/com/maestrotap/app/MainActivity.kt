@@ -332,14 +332,31 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == MusicService.ACTION_PLAYBACK_STATE_CHANGED) {
                 val newState = intent.getIntExtra(MusicService.EXTRA_PLAYBACK_STATE, PlaybackStateCompat.STATE_NONE)
+                val trackTitle = intent.getStringExtra("extra_track_title")?.uppercase() ?: ""
+                
                 if (::trackListAdapter.isInitialized && activeTab == binding.tabControls) {
                     trackListAdapter.updatePlaybackState(newState)
                 }
+                
                 if (newState == PlaybackStateCompat.STATE_PLAYING) {
                     binding.btnToggle.text = getString(R.string.pause)
                     startSessionTimer()
+                    
+                    // Auto-switch to Camera tab if a video track starts
+                    if (trackTitle.contains("[CAMERA_ON]") || trackTitle.contains("START_CAMERA") || trackTitle.contains("VIDEO TRACK")) {
+                        if (activeTab != binding.tabCamera) {
+                            setActiveTab(binding.tabCamera)
+                        }
+                    }
                 } else {
                     binding.btnToggle.text = getString(R.string.play)
+                    
+                    // Auto-switch back to Controls if a video track stops/pauses
+                    if (trackTitle.contains("[CAMERA_ON]") || trackTitle.contains("START_CAMERA") || trackTitle.contains("VIDEO TRACK")) {
+                        if (activeTab == binding.tabCamera && newState != PlaybackStateCompat.STATE_PLAYING) {
+                            setActiveTab(binding.tabControls)
+                        }
+                    }
                 }
 
                 if (newState == PlaybackStateCompat.STATE_STOPPED) {
@@ -464,6 +481,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        com.maestrotap.app.camera.CameraStateStore.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -547,8 +565,8 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             binding.tabTracks.setOnClickListener { view: View -> setActiveTab(view as TextView) }
             binding.varBtnAdd.setOnClickListener { view: View -> setActiveTab(view as TextView) }
             binding.tabPlaylists.setOnClickListener { view: View -> viewingPlaylist = null; setActiveTab(view as TextView) }
+            binding.tabCamera.setOnClickListener { view: View -> setActiveTab(view as TextView) }
             binding.txtHeader.setOnClickListener { handleHeaderClick() }
-
             binding.appTitle.setOnLongClickListener {
                 showPromoCodeDialog()
                 true
@@ -643,6 +661,31 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             binding.btnSettings.setOnClickListener {
                 SettingsDialog().show(supportFragmentManager, "SettingsDialog")
             }
+
+            binding.cameraComposeView.apply {
+                setViewCompositionStrategy(androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnLifecycleDestroyed(this@MainActivity))
+                setContent {
+                    com.maestrotap.app.camera.IntegratedCameraUI(
+                    onAddCameraTrack = {
+                        val cameraTrack = Track(
+                            uri = Uri.parse("maestrotap://camera"),
+                            title = "[CAMERA_ON] Camera Stream",
+                            durationMs = 0L
+                        )
+                        if (allSavedTracks.none { it.uri == cameraTrack.uri }) {
+                            allSavedTracks.add(cameraTrack)
+                            saveTracks(allSavedTracks)
+                            notifyServiceCacheRefresh()
+                        }
+                        addTrackToSpecificActiveList(cameraTrack, 0)
+                        Toast.makeText(this@MainActivity, "Added Camera Track to Queue", Toast.LENGTH_SHORT).show()
+                    },
+                    onClose = {
+                        setActiveTab(binding.tabControls)
+                    }
+                )
+            }
+        }
 
 
             binding.seekBarFadeDuration.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -1028,23 +1071,33 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             binding.tabControls -> if (currentActiveListIndex in activeLists.indices) activeLists[currentActiveListIndex].tracks else null
             else -> null
         }
-        if (listToUpdate != null && index >= 0 && index < listToUpdate.size && listToUpdate.getOrNull(index)?.uri == updatedTrack.uri) {
+        
+        if (listToUpdate != null && index >= 0 && index < listToUpdate.size) {
             listToUpdate[index] = updatedTrack
-            val allIdx: Int = allSavedTracks.indexOfFirst { it.id == updatedTrack.id }
-            if (allIdx != -1) allSavedTracks[allIdx] = updatedTrack
-            saveTracks(allSavedTracks)
+            
+            // CRITICAL: Update the master list so the background service sees the changes
+            val allIdx = allSavedTracks.indexOfFirst { it.id == updatedTrack.id }
+            if (allIdx != -1) {
+                allSavedTracks[allIdx] = updatedTrack
+                saveTracks(allSavedTracks)
+            } else {
+                // If it's a special track (like camera) not in master list, add it or update it by URI
+                val uriIdx = allSavedTracks.indexOfFirst { it.uri == updatedTrack.uri }
+                if (uriIdx != -1) {
+                    allSavedTracks[uriIdx] = updatedTrack
+                    saveTracks(allSavedTracks)
+                }
+            }
+
+            if (activeTab == binding.tabControls) {
+                saveActiveListsState(activeLists, currentActiveListIndex)
+            }
             
             notifyServiceCacheRefresh()
 
             if (activeTab == binding.tabControls && currentActiveListIndex == 0 && index == currentTrackIndex) {
                 notifyServiceCurrentTrackUpdate()
             }
-            if (activeTab == binding.tabControls && currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
-                updateGlobalRunThroughButtonState(activeLists[0].tracks.all { it.runThrough })
-            }
-
-        } else {
-            Log.w("MainActivity", "onTrackUpdated: Index out of bounds, URI mismatch, or list not found. Index: $index")
         }
     }
 
@@ -1430,7 +1483,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             toggleMultiSelectMode()
         }
 
-        listOf(binding.tabControls,binding.tabTracks, binding.varBtnAdd, binding.tabPlaylists).forEach {
+        listOf(binding.tabControls,binding.tabTracks, binding.varBtnAdd, binding.tabPlaylists, binding.tabCamera).forEach {
             it.setTextColor(ContextCompat.getColor(this, R.color.light_gray))
             it.setTypeface(null, android.graphics.Typeface.NORMAL)
         }
@@ -1442,8 +1495,9 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         val isTracks = activeTabView ==binding.tabTracks
         val isAdd = activeTabView == binding.varBtnAdd
         val isPlaylists = activeTabView == binding.tabPlaylists
+        val isCamera = activeTabView == binding.tabCamera
 
-        if (!isControls) {
+        if (!isControls && !isCamera) {
             setSwitchArmed(false)
         }
 
@@ -1453,7 +1507,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         // appTitleBar.isVisible = true // <-- No longer referenced
         // tabsLayout.isVisible = true // <-- No longer referenced
         binding.txtHeader.isVisible = isControls || isTracks || isPlaylists
-        binding.mainControlsContainer.isVisible = true
+        binding.mainControlsContainer.isVisible = !isCamera
         // --- END REMOVED ---
 
         val controlsListMinimized = isControls && currentActiveListIndex in activeLists.indices && activeLists[currentActiveListIndex].isMinimized
@@ -1475,10 +1529,27 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         binding.btnExportPlaylists.isVisible = isPlaylists && viewingPlaylist == null && allPlaylists.isNotEmpty()
         binding.btnImportPlaylists.isVisible = isPlaylists && viewingPlaylist == null
         binding.stagingActionsLayout.isVisible = isAdd
-        binding.listContainer.isVisible = true
+        binding.listContainer.isVisible = !isCamera
         binding.btnLinkPlaylist.isVisible = isControls && controlsListMinimized
         binding.btnDeleteAllTracks.isVisible = false // Hide by default
 
+        if (isCamera) {
+            binding.cameraComposeView.isVisible = true
+            binding.cameraComposeView.alpha = 1f
+            binding.cameraComposeView.translationZ = 0f
+            binding.cameraComposeView.layoutParams = android.widget.RelativeLayout.LayoutParams(
+                android.widget.RelativeLayout.LayoutParams.MATCH_PARENT,
+                android.widget.RelativeLayout.LayoutParams.MATCH_PARENT
+            )
+        } else {
+            binding.cameraComposeView.isVisible = true
+            binding.cameraComposeView.alpha = 0.01f
+            binding.cameraComposeView.translationZ = -100f
+            binding.cameraComposeView.layoutParams = android.widget.RelativeLayout.LayoutParams(
+                android.widget.RelativeLayout.LayoutParams.MATCH_PARENT,
+                android.widget.RelativeLayout.LayoutParams.MATCH_PARENT
+            )
+        }
 
         itemTouchHelper?.attachToRecyclerView(null)
         itemTouchHelper = null

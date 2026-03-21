@@ -1,0 +1,55 @@
+package com.maestrotap.app.camera
+
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+
+// Global state to persist camera settings across tab switches
+object CameraStateStore {
+    val appModeFlow = kotlinx.coroutines.flow.MutableStateFlow<AppMode?>(null)
+    var appMode: AppMode?
+        get() = appModeFlow.value
+        set(value) { appModeFlow.value = value }
+    var scannedHost: String? = null
+    var isStreaming: Boolean = false
+    var isDualCameraEnabled: Boolean = false
+    var pipPosition: String = "Bottom Right"
+    var pipFrame: Boolean = true
+    var streamQuality: String = "Smooth (720p)"
+    var isFrontCamera: Boolean = false
+    var manualRotation: Int = 0 // 0, 90, 180, 270
+    var cameraId: Int = 0 // 0 = Broadcast, 1-N = Specific
+
+    private val _commandFlow = kotlinx.coroutines.flow.MutableStateFlow("")
+    val commandFlow: kotlinx.coroutines.flow.StateFlow<String> = _commandFlow
+
+    fun sendCommand(cmd: String) {
+        _commandFlow.value = cmd
+    }
+
+    fun clearCommand() {
+        _commandFlow.value = ""
+    }
+
+    fun init(context: android.content.Context) {
+        val prefs = context.getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE)
+        scannedHost = prefs.getString("camera_scanned_host", null)
+        cameraId = prefs.getInt("camera_device_id", 0)
+        manualRotation = prefs.getInt("camera_manual_rotation", 0)
+    }
+}
+@Composable
+fun IntegratedCameraUI(
+    onAddCameraTrack: () -> Unit,
+    onClose: () -> Unit
+) {
+    MaterialTheme {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            // Re-use the existing AppContent but with added functionality
+            AppContent(onAddCameraTrack = onAddCameraTrack, onBack = onClose)
+        }
+    }
+}

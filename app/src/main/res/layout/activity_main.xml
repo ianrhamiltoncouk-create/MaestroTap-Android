@@ -113,6 +113,11 @@
                 android:id="@+id/tabPlaylists"
                 style="@style/TabStyle"
                 android:text="@string/playlists" />
+
+            <TextView
+                android:id="@+id/tabCamera"
+                style="@style/TabStyle"
+                android:text="Camera" />
         </LinearLayout>
 
         <RelativeLayout
@@ -457,5 +462,11 @@
             android:layout_height="match_parent"
             android:overScrollMode="never"/>
     </LinearLayout>
+
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/cameraComposeView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
 
 </RelativeLayout>

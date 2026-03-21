@@ -22,6 +22,8 @@ data class Track(
     var isSelected: Boolean = false,
     var pairedSfxUri: String? = null,
     var pairedSfxName: String? = null,
+    var cameraCommand: Int = 0, // 0: None, 1: ON, 2: OFF
+    var cameraTargetId: Int = 0, // 0: Broadcast, 1-N: Specific Camera
     val id: String = java.util.UUID.randomUUID().toString()
 ) {
     fun toJson(): JSONObject {
@@ -38,6 +40,8 @@ data class Track(
             put("volume", volume)
             putOpt("pairedSfxUri", pairedSfxUri)
             putOpt("pairedSfxName", pairedSfxName)
+            put("cameraCommand", cameraCommand)
+            put("cameraTargetId", cameraTargetId)
         }
     }
 
@@ -58,6 +62,8 @@ data class Track(
                     volume = json.optDouble("volume", 1.0).toFloat(),
                     pairedSfxUri = if (json.has("pairedSfxUri")) json.getString("pairedSfxUri") else null,
                     pairedSfxName = if (json.has("pairedSfxName")) json.getString("pairedSfxName") else null,
+                    cameraCommand = json.optInt("cameraCommand", 0),
+                    cameraTargetId = json.optInt("cameraTargetId", 0),
                     id = json.optString("id", java.util.UUID.randomUUID().toString())
                 )
             } catch (e: Exception) {
@@ -233,6 +239,7 @@ fun Context.getUriLabel(uri: Uri): String {
 }
 
 fun Context.canReadUri(uri: Uri): Boolean {
+    if (uri.scheme == "maestrotap") return true
     val hasPersistedPermission: Boolean = contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
     if (hasPersistedPermission) return true
     return try {

@@ -1,0 +1,831 @@
+package com.maestrotap.app.camera
+
+import android.Manifest
+import android.os.Bundle
+import android.content.Intent
+import android.util.Log
+import android.util.Patterns
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.Preview
+import androidx.camera.core.ConcurrentCamera.SingleCameraConfig
+import androidx.camera.core.UseCaseGroup
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.VideoCapture
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.google.accompanist.permissions.ExperimentalPermissionsApi
+import com.google.accompanist.permissions.rememberMultiplePermissionsState
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
+
+import androidx.camera.core.ImageAnalysis
+import android.view.OrientationEventListener
+import android.view.Surface
+import android.util.Size
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import java.util.concurrent.Executors
+
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.util.Consumer
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+
+class CameraActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        
+        // Keep screen on
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        
+        // Hide the status bar and navigation bar to make it truly full-screen
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val windowInsetsController = WindowCompat.getInsetsController(window, window.decorView)
+        windowInsetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        windowInsetsController.hide(WindowInsetsCompat.Type.systemBars())
+
+        setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    AppContent()
+                }
+            }
+        }
+    }
+}
+
+enum class AppMode { SENDER, RECEIVER }
+
+@OptIn(ExperimentalPermissionsApi::class)
+@Composable
+fun AppContent(onAddCameraTrack: () -> Unit = {}, onBack: () -> Unit = {}) {
+    val activity = LocalContext.current as? ComponentActivity
+    var isPipMode by remember { mutableStateOf(activity?.isInPictureInPictureMode == true) }
+    
+    DisposableEffect(activity) {
+        val observer = Consumer<androidx.core.app.PictureInPictureModeChangedInfo> { info ->
+            isPipMode = info.isInPictureInPictureMode
+        }
+        activity?.addOnPictureInPictureModeChangedListener(observer)
+        onDispose {
+            activity?.removeOnPictureInPictureModeChangedListener(observer)
+        }
+    }
+
+    // Force portrait orientation for the activity to prevent re-creation crashes
+    DisposableEffect(Unit) {
+        val originalOrientation = activity?.requestedOrientation ?: android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        onDispose {
+            activity?.requestedOrientation = originalOrientation
+        }
+    }
+
+    val requiredPermissions = mutableListOf(
+        Manifest.permission.CAMERA, 
+        Manifest.permission.RECORD_AUDIO,
+        Manifest.permission.ACCESS_FINE_LOCATION,
+        Manifest.permission.ACCESS_COARSE_LOCATION
+    )
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+        requiredPermissions.add(Manifest.permission.NEARBY_WIFI_DEVICES)
+    }
+    
+    val permissionState = rememberMultiplePermissionsState(permissions = requiredPermissions)
+
+    if (permissionState.allPermissionsGranted) {
+        val appModeState by CameraStateStore.appModeFlow.collectAsState()
+        val commandState by CameraStateStore.commandFlow.collectAsState()
+
+        LaunchedEffect(commandState) {
+            if (commandState.startsWith("START_CAMERA") && appModeState == null) {
+                CameraStateStore.appMode = AppMode.SENDER
+            }
+        }
+        
+        when (appModeState) {
+            null -> ModeSelectionScreen(
+                onSelectSender = { CameraStateStore.appMode = AppMode.SENDER },
+                onSelectReceiver = { CameraStateStore.appMode = AppMode.RECEIVER },
+                onAddCameraTrack = onAddCameraTrack,
+                onBack = onBack
+            )
+            AppMode.SENDER -> MainScreen(onBack = { CameraStateStore.appMode = null })
+            AppMode.RECEIVER -> ReceiverScreen(isPipMode = isPipMode, onBack = { CameraStateStore.appMode = null })
+        }
+    } else {
+        PermissionsScreen(permissionState::launchMultiplePermissionRequest)
+    }
+}
+
+@Composable
+fun ModeSelectionScreen(
+    onSelectSender: () -> Unit, 
+    onSelectReceiver: () -> Unit,
+    onAddCameraTrack: () -> Unit = {},
+    onBack: () -> Unit = {}
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("Selfie Cards", style = MaterialTheme.typography.headlineLarge)
+        Spacer(modifier = Modifier.height(32.dp))
+        Button(onClick = onSelectSender, modifier = Modifier.fillMaxWidth(0.8f).height(60.dp)) {
+            Text("Use as Camera (Stream)", style = MaterialTheme.typography.titleMedium)
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        Button(onClick = onSelectReceiver, modifier = Modifier.fillMaxWidth(0.8f).height(60.dp)) {
+            Text("Use as Projector (Receive)", style = MaterialTheme.typography.titleMedium)
+        }
+        Spacer(modifier = Modifier.height(32.dp))
+        Button(onClick = onAddCameraTrack, modifier = Modifier.fillMaxWidth(0.8f).height(60.dp)) {
+            Text("Add Camera Track to Playlist", style = MaterialTheme.typography.titleMedium)
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        Button(onClick = onBack, modifier = Modifier.fillMaxWidth(0.8f).height(60.dp)) {
+            Text("Back to Music Controls", style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+@Composable
+fun MainScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val coroutineScope = rememberCoroutineScope()
+
+    var showScanner by remember { mutableStateOf(false) }
+    var scannedHost by remember {
+        mutableStateOf(CameraStateStore.scannedHost ?: context.getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE).getString("camera_scanned_host", null))
+    }
+    var isStreaming by remember { mutableStateOf(CameraStateStore.isStreaming) }
+    var isConnecting by remember { mutableStateOf(false) }
+
+    // Dual Camera Settings
+    var isDualCameraEnabled by remember { mutableStateOf(CameraStateStore.isDualCameraEnabled) }
+    var deviceSupportsConcurrentCameras by remember { mutableStateOf(true) } // Force enable for testing
+    
+    // Zoom state
+    var zoomRatio by remember { mutableStateOf(1f) }
+    var cameraControl by remember { mutableStateOf<androidx.camera.core.CameraControl?>(null) }
+    
+    val pipPositionOptions = listOf("Top Left", "Top Right", "Bottom Left", "Bottom Right")
+    var pipPosition by remember { mutableStateOf(CameraStateStore.pipPosition) }
+    var pipFrame by remember { mutableStateOf(CameraStateStore.pipFrame) }
+
+    val streamQualityOptions = listOf("Smooth (720p)", "High (1080p)")
+    var streamQuality by remember { mutableStateOf(CameraStateStore.streamQuality) }
+
+    var manualRotation by remember { mutableStateOf(CameraStateStore.manualRotation) }
+    var cameraId by remember { 
+        mutableStateOf(CameraStateStore.cameraId) 
+    }
+
+    // Load initial cameraId from prefs if available
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE)
+        if (CameraStateStore.scannedHost == null) {
+            CameraStateStore.scannedHost = prefs.getString("camera_scanned_host", null)
+        }
+        // If we want to persist the phone's own ID
+        // cameraId = prefs.getInt("camera_device_id", 0)
+    }
+
+    var streamingManager: StreamingManager? by remember { mutableStateOf(null) }
+    
+    val hotspotManager = remember { HotspotManager(context) }
+    var hotspotSsid by remember { mutableStateOf<String?>(null) }
+    var hotspotPass by remember { mutableStateOf<String?>(null) }
+    var isStartingHotspot by remember { mutableStateOf(false) }
+
+    // --- CameraX objects ---
+    val cameraProviderFuture = remember { ProcessCameraProvider.getInstance(context) }
+    var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    
+    LaunchedEffect(cameraProviderFuture) {
+        cameraProviderFuture.addListener({
+            cameraProvider = cameraProviderFuture.get()
+        }, androidx.core.content.ContextCompat.getMainExecutor(context))
+    }
+    
+    val preview = remember { Preview.Builder().build() }
+    val secondaryPreview = remember { Preview.Builder().build() }
+    
+    var surfaceProvider: Preview.SurfaceProvider? by remember { mutableStateOf(null) }
+    var secondarySurfaceProvider: Preview.SurfaceProvider? by remember { mutableStateOf(null) }
+    
+    var isFrontCamera by remember { mutableStateOf(CameraStateStore.isFrontCamera) }
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(scannedHost, isStreaming, isDualCameraEnabled, pipPosition, pipFrame, streamQuality, isFrontCamera, manualRotation, cameraId) {
+        CameraStateStore.scannedHost = scannedHost
+        CameraStateStore.isStreaming = isStreaming
+        CameraStateStore.isDualCameraEnabled = isDualCameraEnabled
+        CameraStateStore.pipPosition = pipPosition
+        CameraStateStore.pipFrame = pipFrame
+        CameraStateStore.streamQuality = streamQuality
+        CameraStateStore.isFrontCamera = isFrontCamera
+        CameraStateStore.manualRotation = manualRotation
+        CameraStateStore.cameraId = cameraId
+
+        // Notify service of setting changes
+        context.startService(Intent(context, com.maestrotap.app.MusicService::class.java).apply {
+            action = "com.maestrotap.app.action.UPDATE_CAMERA_SETTINGS"
+        })
+    }
+
+    val imageAnalysis = remember(streamQuality) { 
+        val size = if (streamQuality == "High (1080p)") Size(1920, 1080) else Size(1280, 720)
+        ImageAnalysis.Builder()
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .setResolutionSelector(
+                ResolutionSelector.Builder()
+                    .setResolutionStrategy(ResolutionStrategy(size, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+                    .build()
+            )
+            .build()
+    }
+    
+    val secondaryImageAnalysis = remember(streamQuality) { 
+        val size = if (streamQuality == "High (1080p)") Size(1280, 720) else Size(640, 480)
+        ImageAnalysis.Builder()
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .setResolutionSelector(
+                ResolutionSelector.Builder()
+                    .setResolutionStrategy(ResolutionStrategy(size, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+                    .build()
+            )
+            .build()
+    }
+    
+    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+    
+    LaunchedEffect(cameraProvider) {
+        val concurrentInfos = cameraProvider?.availableConcurrentCameraInfos ?: emptyList()
+        deviceSupportsConcurrentCameras = concurrentInfos.isNotEmpty() || true
+    }
+    
+    DisposableEffect(Unit) {
+        val orientationEventListener = object : OrientationEventListener(context) {
+            override fun onOrientationChanged(orientation: Int) {
+                if (orientation == ORIENTATION_UNKNOWN) return
+                val rotation = when (orientation) {
+                    in 45..134 -> Surface.ROTATION_270
+                    in 135..224 -> Surface.ROTATION_180
+                    in 225..314 -> Surface.ROTATION_90
+                    else -> Surface.ROTATION_0
+                }
+                imageAnalysis.targetRotation = rotation
+                secondaryImageAnalysis.targetRotation = rotation
+                preview.targetRotation = rotation
+                secondaryPreview.targetRotation = rotation
+            }
+        }
+        orientationEventListener.enable()
+        onDispose { orientationEventListener.disable() }
+    }
+
+    fun bindCamera(forStreaming: Boolean) {
+        val provider = cameraProvider ?: return
+        provider.unbindAll()
+        
+        try {
+            if (isDualCameraEnabled && deviceSupportsConcurrentCameras) {
+                val primarySelector = if (isFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                val secondarySelector = if (isFrontCamera) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
+                
+                val primaryGroup = UseCaseGroup.Builder().addUseCase(preview)
+                if (forStreaming) primaryGroup.addUseCase(imageAnalysis)
+                
+                val secondaryGroup = UseCaseGroup.Builder().addUseCase(secondaryPreview)
+                if (forStreaming) secondaryGroup.addUseCase(secondaryImageAnalysis)
+                
+                val primaryConfig = SingleCameraConfig(primarySelector, primaryGroup.build(), lifecycleOwner)
+                val secondaryConfig = SingleCameraConfig(secondarySelector, secondaryGroup.build(), lifecycleOwner)
+                
+                val concurrentCamera = provider.bindToLifecycle(listOf(primaryConfig, secondaryConfig))
+                cameraControl = concurrentCamera.cameras.firstOrNull()?.cameraControl
+                
+                preview.setSurfaceProvider(surfaceProvider)
+                secondaryPreview.setSurfaceProvider(secondarySurfaceProvider)
+                Log.d("MainScreen", "Dual Camera bound with streaming: $forStreaming")
+            } else {
+                val primarySelector = if (isFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                val useCases = mutableListOf<androidx.camera.core.UseCase>(preview)
+                if (forStreaming) useCases.add(imageAnalysis)
+                
+                val camera = provider.bindToLifecycle(lifecycleOwner, primarySelector, *useCases.toTypedArray())
+                cameraControl = camera.cameraControl
+                
+                preview.setSurfaceProvider(surfaceProvider)
+                Log.d("MainScreen", "Single Camera bound with streaming: $forStreaming")
+            }
+        } catch(e: Exception) {
+            Log.e("MainScreen", "Use case binding failed", e)
+            // Fallback to single camera if concurrent binding fails
+            if (isDualCameraEnabled) {
+                isDualCameraEnabled = false
+                android.widget.Toast.makeText(context, "Picture in Picture not supported on this device", android.widget.Toast.LENGTH_LONG).show()
+                bindCamera(forStreaming)
+            }
+        }
+    }
+    
+    // Initial camera binding for preview only
+    LaunchedEffect(surfaceProvider, secondarySurfaceProvider, isDualCameraEnabled, streamQuality) {
+        if (surfaceProvider != null) {
+            bindCamera(forStreaming = isStreaming)
+        }
+    }
+
+    LaunchedEffect(scannedHost) {
+        CameraStateStore.commandFlow.collect { fullMessage ->
+            if (scannedHost == null || fullMessage.isEmpty()) return@collect
+            
+            val targetIdSuffix = if (cameraId > 0) "_$cameraId" else ""
+            val expectedStart = "START_CAMERA$targetIdSuffix"
+            val expectedStop = "STOP_CAMERA$targetIdSuffix"
+            val isGeneralStart = if (cameraId == 0) fullMessage.startsWith("START_CAMERA") else fullMessage == "START_CAMERA"
+            val isGeneralStop = if (cameraId == 0) fullMessage.startsWith("STOP_CAMERA") else fullMessage == "STOP_CAMERA"
+            
+            if (fullMessage == expectedStart || isGeneralStart) {
+                CameraStateStore.clearCommand()
+                coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                    if (!isStreaming && !isConnecting) {
+                        isConnecting = true
+                        val client = StreamingClient()
+                        client.onError = {
+                            coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                                streamingManager?.stopRecording()
+                                imageAnalysis.clearAnalyzer()
+                                secondaryImageAnalysis.clearAnalyzer()
+                                bindCamera(forStreaming = false)
+                                isStreaming = false
+                                isConnecting = false
+                            }
+                        }
+                        try {
+                            client.connect(scannedHost!!, 8888)
+                            val manager = StreamingManager(context, client)
+                            manager.manualRotation = manualRotation
+                            streamingManager = manager
+                            
+                            bindCamera(forStreaming = true)
+                            imageAnalysis.setAnalyzer(cameraExecutor, manager.imageAnalyzer)
+                            if (isDualCameraEnabled) {
+                                secondaryImageAnalysis.setAnalyzer(cameraExecutor, manager.secondaryAnalyzer)
+                            }
+                            manager.startRecording()
+                            isStreaming = true
+                            isConnecting = false
+                            menuExpanded = false
+                        } catch (e: Exception) {
+                            Log.e("MainScreen", "Remote connection or recording start failed", e)
+                            client.disconnect()
+                            isConnecting = false
+                        }
+                    } else if (isStreaming) {
+                        // Already connected, just go live
+                        streamingManager?.startRecording()
+                    }
+                }
+            } else if (fullMessage == expectedStop || isGeneralStop) {
+                CameraStateStore.clearCommand()
+                coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                    if (isStreaming) {
+                        isStreaming = false
+                        streamingManager?.stopRecording {
+                            coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                                imageAnalysis.clearAnalyzer()
+                                secondaryImageAnalysis.clearAnalyzer()
+                                bindCamera(forStreaming = false)
+                                streamingManager = null
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(scannedHost) {
+        if (scannedHost != null) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                var socket: java.net.DatagramSocket? = null
+                try {
+                    socket = java.net.DatagramSocket(9999)
+                    socket.soTimeout = 0
+                    val buffer = ByteArray(256)
+                    val packet = java.net.DatagramPacket(buffer, buffer.size)
+                    while (isActive) {
+                        socket.receive(packet)
+                        val fullMessage = String(packet.data, 0, packet.length).trim()
+                        
+                        // Check if message is intended for this camera ID
+                        val targetIdSuffix = if (cameraId > 0) "_$cameraId" else ""
+                        val expectedStart = "START_CAMERA$targetIdSuffix"
+                        val expectedStop = "STOP_CAMERA$targetIdSuffix"
+                        // Also accept general broadcast if no ID is set on phone
+                        val isGeneralStart = fullMessage == "START_CAMERA"
+                        val isGeneralStop = fullMessage == "STOP_CAMERA"
+                        
+                        if (fullMessage == expectedStart || isGeneralStart) {
+                            coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                                if (!isStreaming && !isConnecting) {
+                                    isConnecting = true
+                                    val client = StreamingClient()
+                                    client.onError = {
+                                        coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                                            streamingManager?.stopRecording()
+                                            imageAnalysis.clearAnalyzer()
+                                            secondaryImageAnalysis.clearAnalyzer()
+                                            bindCamera(forStreaming = false)
+                                            isStreaming = false
+                                            isConnecting = false
+                                        }
+                                    }
+                                    try {
+                                        client.connect(scannedHost!!, 8888)
+                                        val manager = StreamingManager(context, client)
+                                        manager.manualRotation = manualRotation
+                                        streamingManager = manager
+                                        
+                                        bindCamera(forStreaming = true)
+                                        imageAnalysis.setAnalyzer(cameraExecutor, manager.imageAnalyzer)
+                                        if (isDualCameraEnabled) {
+                                            secondaryImageAnalysis.setAnalyzer(cameraExecutor, manager.secondaryAnalyzer)
+                                        }
+                                        manager.startRecording()
+                                        isStreaming = true
+                                        isConnecting = false
+                                        menuExpanded = false
+                                    } catch (e: Exception) {
+                                        Log.e("MainScreen", "Remote connection or recording start failed", e)
+                                        client.disconnect()
+                                        isConnecting = false
+                                    }
+                                } else if (isStreaming) {
+                                    // Already connected, just go live
+                                    streamingManager?.startRecording()
+                                }
+                            }
+                        } else if (fullMessage == expectedStop || isGeneralStop) {
+                            coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                                if (isStreaming) {
+                                    isStreaming = false
+                                    streamingManager?.stopRecording {
+                                        coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                                            imageAnalysis.clearAnalyzer()
+                                            secondaryImageAnalysis.clearAnalyzer()
+                                            bindCamera(forStreaming = false)
+                                            streamingManager = null
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e("MainScreen", "UDP Listener error", e)
+                } finally {
+                    socket?.close()
+                }
+            }
+        }
+    }
+
+    if (showScanner) {
+        QrCodeScanner { result ->
+            try {
+                val parts = result.split(":")
+                if (parts.size == 2 && android.util.Patterns.IP_ADDRESS.matcher(parts[0]).matches()) {
+                    scannedHost = parts[0]
+                    // Persist host to shared prefs immediately
+                    context.getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE)
+                        .edit().putString("camera_scanned_host", parts[0]).apply()
+                }
+            } catch (e: Exception) { Log.e("AppContent", "Invalid QR code", e) }
+            showScanner = false
+        }
+    } else {
+
+        LaunchedEffect(pipPosition, pipFrame, streamQuality, manualRotation) {
+            streamingManager?.pipPosition = pipPosition
+            streamingManager?.pipFrame = pipFrame
+            streamingManager?.manualRotation = manualRotation
+            streamingManager?.jpegQuality = if (streamQuality == "High (1080p)") 90 else 70
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, _, zoom, _ ->
+                        zoomRatio = (zoomRatio * zoom).coerceIn(1f, 5f)
+                        cameraControl?.setZoomRatio(zoomRatio)
+                    }
+                }
+        ) {
+            CameraPreview(modifier = Modifier.fillMaxSize()) { provider ->
+                surfaceProvider = provider
+            }
+            
+            if (isDualCameraEnabled) {
+                val pipAlignment = when (pipPosition) {
+                    "Top Left" -> Alignment.TopStart
+                    "Top Right" -> Alignment.TopEnd
+                    "Bottom Left" -> Alignment.BottomStart
+                    "Bottom Right" -> Alignment.BottomEnd
+                    else -> Alignment.BottomEnd
+                }
+                
+                val topPadding = if (pipPosition.startsWith("Top")) 100.dp else 16.dp
+                val bottomPadding = if (pipPosition.startsWith("Bottom")) 100.dp else 16.dp
+                
+                Box(
+                    modifier = Modifier
+                        .align(pipAlignment)
+                        .padding(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding)
+                        .size(120.dp, 160.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .then(if (pipFrame) Modifier.border(3.dp, Color.White, RoundedCornerShape(12.dp)) else Modifier)
+                ) {
+                    CameraPreview(modifier = Modifier.fillMaxSize()) { provider ->
+                        secondarySurfaceProvider = provider
+                    }
+                }
+            }
+            
+            // Switch Camera Button
+            IconButton(
+                onClick = {
+                    isFrontCamera = !isFrontCamera
+                    bindCamera(forStreaming = isStreaming)
+                },
+                modifier = Modifier.align(Alignment.TopStart).padding(16.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "Switch Camera",
+                    tint = Color.White
+                )
+            }
+
+            // Menu Button
+            IconButton(
+                onClick = { menuExpanded = !menuExpanded },
+                modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = "Menu",
+                    tint = Color.White
+                )
+            }
+            
+            // Back Button
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ArrowBack,
+                    contentDescription = "Back",
+                    tint = Color.White
+                )
+            }
+            
+            if (menuExpanded) {
+                Surface(
+                    modifier = Modifier.align(Alignment.Center).padding(16.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp).width(300.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("Camera Routine Settings", style = MaterialTheme.typography.titleLarge)
+                        Spacer(modifier = Modifier.height(16.dp))
+                        
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Camera ID:", style = MaterialTheme.typography.bodyLarge)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(onClick = { 
+                                cameraId = (cameraId + 1) % 5 
+                                // Save phone's own ID to prefs
+                                context.getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE)
+                                    .edit().putInt("camera_device_id", cameraId).apply()
+                            }) {
+                                Text(if (cameraId == 0) "All" else "Cam $cameraId")
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Image Rotation:", style = MaterialTheme.typography.bodyLarge)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(onClick = { manualRotation = (manualRotation + 90) % 360 }) {
+                                Text("$manualRotation°")
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        if (deviceSupportsConcurrentCameras) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Dual Camera (PiP)", style = MaterialTheme.typography.bodyLarge)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Switch(
+                                    checked = isDualCameraEnabled,
+                                    onCheckedChange = { 
+                                        isDualCameraEnabled = it
+                                        if (!it) {
+                                            secondaryImageAnalysis.clearAnalyzer()
+                                        }
+                                    }
+                                )
+                            }
+                            
+                            if (isDualCameraEnabled) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Position:", style = MaterialTheme.typography.bodyMedium)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Button(onClick = {
+                                        val nextIndex = (pipPositionOptions.indexOf(pipPosition) + 1) % pipPositionOptions.size
+                                        pipPosition = pipPositionOptions[nextIndex]
+                                    }) {
+                                        Text(pipPosition)
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Show Frame", style = MaterialTheme.typography.bodyMedium)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Switch(
+                                        checked = pipFrame,
+                                        onCheckedChange = { pipFrame = it }
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(16.dp))
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Stream Quality:", style = MaterialTheme.typography.bodyLarge)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(onClick = {
+                                val nextIndex = (streamQualityOptions.indexOf(streamQuality) + 1) % streamQualityOptions.size
+                                streamQuality = streamQualityOptions[nextIndex]
+                            }) {
+                                Text(streamQuality)
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        if (scannedHost == null) {
+                            if (hotspotSsid != null) {
+                                Text("Hotspot Active! Connect PC to:")
+                                Text("Network: $hotspotSsid", style = MaterialTheme.typography.bodyLarge)
+                                Text("Password: $hotspotPass", style = MaterialTheme.typography.bodyLarge)
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Button(onClick = { 
+                                    hotspotManager.stopHotspot()
+                                    hotspotSsid = null
+                                    hotspotPass = null
+                                }) { Text("Stop Offline Wi-Fi") }
+                            } else {
+                                Button(onClick = {
+                                    isStartingHotspot = true
+                                    hotspotManager.startHotspot(
+                                        onSuccess = { ssid, pass ->
+                                            hotspotSsid = ssid
+                                            hotspotPass = pass
+                                            isStartingHotspot = false
+                                        },
+                                        onFailure = {
+                                            Log.e("MainScreen", "Failed to start hotspot")
+                                            isStartingHotspot = false
+                                            android.widget.Toast.makeText(context, "Hotspot failed! Make sure GPS is ON.", android.widget.Toast.LENGTH_LONG).show()
+                                        }                                    )
+                                }, enabled = !isStartingHotspot) {
+                                    if (isStartingHotspot) CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                                    else Text("Create Phone Wi-Fi Server")
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(onClick = { showScanner = true; menuExpanded = false }) { Text("Scan to Connect") }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(onClick = { scannedHost = "127.0.0.1" }) { Text("Connect via USB") }
+                        } else {
+                            Text(if(isStreaming) "Streaming to: $scannedHost" else "Ready to stream to: $scannedHost")
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    if (isStreaming) {
+                                        coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                                            isStreaming = false
+                                            streamingManager?.stopRecording {
+                                                coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                                                    imageAnalysis.clearAnalyzer()
+                                                    secondaryImageAnalysis.clearAnalyzer()
+                                                    bindCamera(forStreaming = false)
+                                                    streamingManager = null
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                                            val client = StreamingClient()
+                                            client.onError = {
+                                                coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                                                    streamingManager?.stopRecording()
+                                                    imageAnalysis.clearAnalyzer()
+                                                    secondaryImageAnalysis.clearAnalyzer()
+                                                    bindCamera(forStreaming = false)
+                                                    isStreaming = false
+                                                }
+                                            }
+                                            try {
+                                                client.connect(scannedHost!!, 8888)
+                                                val manager = StreamingManager(context, client)
+                                                manager.manualRotation = manualRotation
+                                                streamingManager = manager
+                                                
+                                                bindCamera(forStreaming = true)
+                                                imageAnalysis.setAnalyzer(cameraExecutor, manager.imageAnalyzer)
+                                                if (isDualCameraEnabled) {
+                                                    secondaryImageAnalysis.setAnalyzer(cameraExecutor, manager.secondaryAnalyzer)
+                                                }
+                                                manager.startRecording()
+                                                isStreaming = true
+                                                menuExpanded = false
+                                            } catch (e: Exception) {
+                                                Log.e("MainScreen", "Remote connection or recording start failed", e)
+                                                client.disconnect()
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = surfaceProvider != null
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (isStreaming) CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(if (isStreaming) "Stop Stream" else "Start Stream")
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(onClick = { 
+                                if (!isStreaming) scannedHost = null 
+                            }, enabled = !isStreaming) { Text("Disconnect") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PermissionsScreen(onRequestPermissions: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("Permissions Required", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Text("This app needs Camera and Audio permissions.", modifier = Modifier.padding(16.dp), textAlign = TextAlign.Center)
+        Button(onClick = onRequestPermissions) { Text("Grant Permissions") }
+    }
+}
