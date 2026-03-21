@@ -782,14 +782,18 @@ class MusicService : LifecycleService() {
             if (action == "START") {
                 if (lastCameraTargetId != targetId && lastCameraTargetId != -1) {
                     sendCameraCommand("STOP_CAMERA", lastCameraTargetId)
-                    handler.postDelayed({ sendCameraCommand(commandBase, targetId) }, 500)
+                    handler.postDelayed({ sendCameraCommand("START_CAMERA", targetId) }, 500)
                 } else {
-                    sendCameraCommand(commandBase, targetId)
+                    sendCameraCommand("START_CAMERA", targetId)
                 }
                 lastCameraTargetId = targetId
             } else {
-                sendCameraCommand("STOP_CAMERA", 0)
-                lastCameraTargetId = -1
+                // For STOP, use the specific targetId provided in the cue (e.g., maestrotap://camera/stop/2)
+                // If targetId is 0, it broadcasts STOP to all.
+                sendCameraCommand("STOP_CAMERA", targetId)
+                if (targetId == 0 || targetId == lastCameraTargetId) {
+                    lastCameraTargetId = -1
+                }
             }
         } else {
             // For IMAGE and VIDEO, just send the command

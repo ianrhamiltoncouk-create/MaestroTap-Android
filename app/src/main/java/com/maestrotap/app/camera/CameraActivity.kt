@@ -160,50 +160,119 @@ fun MediaDashboardScreen(
     var selectedTarget by remember { mutableStateOf(1) }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.Center,
+        modifier = Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("StageCast Live", style = MaterialTheme.typography.headlineLarge)
+        Text("StageCast Live", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
+        Text("Show Control Dashboard", style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
+        
         Spacer(modifier = Modifier.height(32.dp))
-        Button(onClick = onSelectSender, modifier = Modifier.fillMaxWidth(0.8f).height(50.dp)) {
-            Text("Use as Camera (Stream)", style = MaterialTheme.typography.titleMedium)
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-        Button(onClick = onSelectReceiver, modifier = Modifier.fillMaxWidth(0.8f).height(50.dp)) {
-            Text("Use as Projector (Receive)", style = MaterialTheme.typography.titleMedium)
+        
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Button(
+                onClick = onSelectSender, 
+                modifier = Modifier.weight(1f).height(60.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Live Camera", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            Button(
+                onClick = onSelectReceiver, 
+                modifier = Modifier.weight(1f).height(60.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text("Projector", style = MaterialTheme.typography.labelLarge)
+                }
+            }
         }
 
-        Spacer(modifier = Modifier.height(32.dp))
-        Text("Add Media Cue to Playlist", style = MaterialTheme.typography.titleMedium)
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(40.dp))
+        
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            tonalElevation = 4.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color.Gray.copy(alpha = 0.3f))
+        ) {
+            Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("CUE GENERATOR", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Spacer(modifier = Modifier.height(16.dp))
 
-        Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth(0.9f)) {
-            Button(onClick = { selectedType = "Camera" }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (selectedType=="Camera") MaterialTheme.colorScheme.primary else Color.Gray)) { Text("Camera") }
-            Button(onClick = { selectedType = "Image" }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (selectedType=="Image") MaterialTheme.colorScheme.primary else Color.Gray)) { Text("Image") }
-            Button(onClick = { selectedType = "Video" }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (selectedType=="Video") MaterialTheme.colorScheme.primary else Color.Gray)) { Text("Video") }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth(0.9f)) {
-            Button(onClick = { selectedAction = "Start" }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (selectedAction=="Start") MaterialTheme.colorScheme.primary else Color.Gray)) { Text("Start") }
-            Button(onClick = { selectedAction = "Stop" }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (selectedAction=="Stop") MaterialTheme.colorScheme.primary else Color.Gray)) { Text("Stop") }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth(0.9f), verticalAlignment = Alignment.CenterVertically) {
-            Text("Target ID: ")
-            Button(onClick = { selectedTarget = 1 }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (selectedTarget==1) MaterialTheme.colorScheme.primary else Color.Gray)) { Text("1") }
-            Button(onClick = { selectedTarget = 2 }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (selectedTarget==2) MaterialTheme.colorScheme.primary else Color.Gray)) { Text("2") }
-            Button(onClick = { selectedTarget = 3 }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (selectedTarget==3) MaterialTheme.colorScheme.primary else Color.Gray)) { Text("3") }
-            Button(onClick = { selectedTarget = 4 }, colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (selectedTarget==4) MaterialTheme.colorScheme.primary else Color.Gray)) { Text("4") }
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-        Button(onClick = { onAddCueTrack(selectedType.lowercase(), selectedTarget, selectedAction.lowercase()) }, modifier = Modifier.fillMaxWidth(0.8f).height(50.dp)) {
-            Text("Add Cue to Current Playlist", style = MaterialTheme.typography.titleMedium)
+                // TYPE SELECTOR
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("Camera", "Image", "Video").forEach { type ->
+                        val isSelected = selectedType == type
+                        Button(
+                            onClick = { selectedType = type },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(8.dp),
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                containerColor = if (isSelected) MaterialTheme.colorScheme.primary else Color.DarkGray
+                            )
+                        ) { Text(type, style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+                
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // ACTION SELECTOR
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("Start", "Stop").forEach { action ->
+                        val isSelected = selectedAction == action
+                        Button(
+                            onClick = { selectedAction = action },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(8.dp),
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                containerColor = if (isSelected) (if(action=="Start") Color(0xFF4CAF50) else Color(0xFFE91E63)) else Color.DarkGray
+                            )
+                        ) { Text(action, style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                // TARGET SELECTOR
+                Text("Target ID", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    (1..4).forEach { id ->
+                        val isSelected = selectedTarget == id
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { selectedTarget = id },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = androidx.compose.foundation.BorderStroke(2.dp, if(isSelected) MaterialTheme.colorScheme.primary else Color.Transparent),
+                            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                                containerColor = if(isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f) else Color.DarkGray.copy(alpha = 0.2f)
+                            )
+                        ) { Text(id.toString()) }
+                    }
+                }
+                
+                Spacer(modifier = Modifier.height(24.dp))
+
+                Button(
+                    onClick = { onAddCueTrack(selectedType.lowercase(), selectedTarget, selectedAction.lowercase()) },
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    shape = RoundedCornerShape(25.dp)
+                ) {
+                    Text("INSERT INTO PLAYLIST", style = MaterialTheme.typography.titleSmall)
+                }
+            }
         }
 
-        Spacer(modifier = Modifier.height(32.dp))
-        Button(onClick = onBack, modifier = Modifier.fillMaxWidth(0.8f).height(50.dp)) {
-            Text("Back to Music Controls", style = MaterialTheme.typography.titleMedium)
+        Spacer(modifier = Modifier.weight(1f))
+        
+        androidx.compose.material3.TextButton(onClick = onBack) {
+            Icon(Icons.Default.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Back to Music Player")
         }
     }
 }

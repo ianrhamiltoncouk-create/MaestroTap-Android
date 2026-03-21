@@ -167,16 +167,42 @@ class TrackListAdapter(
 
         val playingColor = ContextCompat.getColor(context, R.color.colorTrackPlaying)
         val defaultColor = ContextCompat.getColor(context, R.color.dark_background_subtle)
+        val cueBgColor = Color.parseColor("#1A237E") // Deep Blue for Media Cues
         val whiteColor = ContextCompat.getColor(context, R.color.colorWhite)
         val defaultTextColor = ContextCompat.getColor(context, R.color.colorTextDefault)
         val grayColor = ContextCompat.getColor(context, R.color.light_gray)
 
+        val isCue = track.uri.scheme == "maestrotap"
+
         if (mode != AdapterMode.MULTI_SELECT) {
             holder.itemContainer?.isActivated = false
-            holder.itemContainer?.setBackgroundColor(if (isCurrent) playingColor else defaultColor)
+            val bgColor = when {
+                isCurrent -> playingColor
+                isCue -> cueBgColor
+                else -> defaultColor
+            }
+            holder.itemContainer?.setBackgroundColor(bgColor)
         }
-        holder.titleTextView?.setTextColor(if (isCurrent) whiteColor else defaultTextColor)
-        holder.durationTextView?.setTextColor(if (isCurrent) whiteColor else grayColor)
+        
+        if (isCue) {
+            val type = track.uri.host?.uppercase() ?: "MEDIA"
+            val action = track.uri.pathSegments.getOrNull(0)?.uppercase() ?: ""
+            val target = track.uri.pathSegments.getOrNull(1) ?: "ALL"
+            
+            val iconRes = when(type) {
+                "CAMERA" -> android.graphics.drawable.Icon.createWithResource(context, android.R.drawable.ic_menu_camera)
+                "IMAGE" -> android.graphics.drawable.Icon.createWithResource(context, android.R.drawable.ic_menu_gallery)
+                "VIDEO" -> android.graphics.drawable.Icon.createWithResource(context, android.R.drawable.ic_menu_slideshow)
+                else -> null
+            }
+            
+            holder.titleTextView?.text = "$type $target: $action"
+            holder.titleTextView?.setTextColor(if (action == "START") Color.GREEN else Color.RED)
+            holder.durationTextView?.text = "[CUE]"
+        } else {
+            holder.titleTextView?.setTextColor(if (isCurrent) whiteColor else defaultTextColor)
+            holder.durationTextView?.setTextColor(if (isCurrent) whiteColor else grayColor)
+        }
 
         if (isCurrent) {            // Countdown/Progress toggle
             val currentPos = (listener as? MainActivity)?.getCurrentPlaybackPos() ?: 0L
