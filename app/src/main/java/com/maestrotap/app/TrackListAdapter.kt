@@ -54,11 +54,11 @@ class TrackListAdapter(
 ) : RecyclerView.Adapter<TrackListAdapter.TrackViewHolder>() {
 
     init {
-        setHasStableIds(true)
+        setHasStableIds(false)
     }
 
     override fun getItemId(position: Int): Long {
-        return playlist[position].id.hashCode().toLong()
+        return position.toLong()
     }
 
     private val TAG = "TrackListAdapter"
