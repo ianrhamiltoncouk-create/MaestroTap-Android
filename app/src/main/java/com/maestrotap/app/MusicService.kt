@@ -890,7 +890,7 @@ class MusicService : LifecycleService() {
         if (autoStart) {
             playInternal(false)
         } else {
-            turnOffCamera()
+            checkCameraCommandTrigger()
             prepareIfNeeded()
             updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
         }
@@ -904,7 +904,7 @@ class MusicService : LifecycleService() {
         if (autoStart) {
             playInternal(false)
         } else {
-            turnOffCamera()
+            checkCameraCommandTrigger()
             prepareIfNeeded()
             updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
         }

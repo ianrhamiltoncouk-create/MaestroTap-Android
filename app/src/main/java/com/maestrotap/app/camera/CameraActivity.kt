@@ -160,7 +160,7 @@ fun ModeSelectionScreen(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("Selfie Cards", style = MaterialTheme.typography.headlineLarge)
+        Text("StageCast Live", style = MaterialTheme.typography.headlineLarge)
         Spacer(modifier = Modifier.height(32.dp))
         Button(onClick = onSelectSender, modifier = Modifier.fillMaxWidth(0.8f).height(60.dp)) {
             Text("Use as Camera (Stream)", style = MaterialTheme.typography.titleMedium)
@@ -170,10 +170,6 @@ fun ModeSelectionScreen(
             Text("Use as Projector (Receive)", style = MaterialTheme.typography.titleMedium)
         }
         Spacer(modifier = Modifier.height(32.dp))
-        Button(onClick = onAddCameraTrack, modifier = Modifier.fillMaxWidth(0.8f).height(60.dp)) {
-            Text("Add Camera Track to Playlist", style = MaterialTheme.typography.titleMedium)
-        }
-        Spacer(modifier = Modifier.height(16.dp))
         Button(onClick = onBack, modifier = Modifier.fillMaxWidth(0.8f).height(60.dp)) {
             Text("Back to Music Controls", style = MaterialTheme.typography.titleMedium)
         }
