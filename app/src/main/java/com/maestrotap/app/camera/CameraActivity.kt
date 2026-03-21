@@ -458,8 +458,8 @@ fun MainScreen(onBack: () -> Unit) {
                         val expectedStart = "START_CAMERA$targetIdSuffix"
                         val expectedStop = "STOP_CAMERA$targetIdSuffix"
                         // Also accept general broadcast if no ID is set on phone
-                        val isGeneralStart = fullMessage == "START_CAMERA"
-                        val isGeneralStop = fullMessage == "STOP_CAMERA"
+                        val isGeneralStart = if (cameraId == 0) fullMessage.startsWith("START_CAMERA") else fullMessage == "START_CAMERA"
+                        val isGeneralStop = if (cameraId == 0) fullMessage.startsWith("STOP_CAMERA") else fullMessage == "STOP_CAMERA"
                         
                         if (fullMessage == expectedStart || isGeneralStart) {
                             coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {

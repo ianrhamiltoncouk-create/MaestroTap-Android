@@ -876,20 +876,38 @@ class MusicService : LifecycleService() {
         }
     }
 
+    private fun turnOffCamera() {
+        stopStreamInBackground()
+        sendCameraCommand("STOP_CAMERA", 0)
+        lastCameraTargetId = -1
+    }
+
     private fun nextInternal(autoStart: Boolean) {
         if (playlistTrackIds.isEmpty()) return
-        if (!advanceIndex(1)) { stopInternal(); return }
+        if (!advanceIndex(1)) { stopInternal(true); return }
         releasePlayer(); loadPropertiesForCurrentIndex()
         resetVolumeState()
-        if (autoStart) playInternal(false) else { prepareIfNeeded(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED) }
+        if (autoStart) {
+            playInternal(false)
+        } else {
+            turnOffCamera()
+            prepareIfNeeded()
+            updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+        }
     }
 
     private fun prevInternal(autoStart: Boolean) {
         if (playlistTrackIds.isEmpty()) return
-        if (!advanceIndex(-1)) { stopInternal(); return }
+        if (!advanceIndex(-1)) { stopInternal(true); return }
         releasePlayer(); loadPropertiesForCurrentIndex()
         resetVolumeState()
-        if (autoStart) playInternal(false) else { prepareIfNeeded(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED) }
+        if (autoStart) {
+            playInternal(false)
+        } else {
+            turnOffCamera()
+            prepareIfNeeded()
+            updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+        }
     }
 
     private fun loadPropertiesForCurrentIndex() {
