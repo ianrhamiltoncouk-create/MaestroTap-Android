@@ -213,14 +213,29 @@ fun MediaDashboardScreen(
 
         // Tool Buttons
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            var lastClick by remember { mutableStateOf(0L) }
+            val debounce = 500L
+
             ToolButton(text = "ADD CAMERA CUE", icon = Icons.Default.Refresh, color = Color(0xFF4CAF50)) {
-                onAddCueTrack("camera", 1, "start")
+                val now = System.currentTimeMillis()
+                if (now - lastClick > debounce) {
+                    onAddCueTrack("camera", 1, "start")
+                    lastClick = now
+                }
             }
             ToolButton(text = "ADD IMAGE CUE", icon = Icons.Default.Settings, color = Color(0xFF2196F3)) {
-                onAddCueTrack("image", 1, "start")
+                val now = System.currentTimeMillis()
+                if (now - lastClick > debounce) {
+                    onAddCueTrack("image", 1, "start")
+                    lastClick = now
+                }
             }
             ToolButton(text = "ADD VIDEO CUE", icon = Icons.Default.Settings, color = Color(0xFFFF9800)) {
-                onAddCueTrack("video", 1, "start")
+                val now = System.currentTimeMillis()
+                if (now - lastClick > debounce) {
+                    onAddCueTrack("video", 1, "start")
+                    lastClick = now
+                }
             }
         }
 

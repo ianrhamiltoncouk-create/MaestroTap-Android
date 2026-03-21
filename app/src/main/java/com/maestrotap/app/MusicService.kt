@@ -99,7 +99,7 @@ class MusicService : LifecycleService() {
     private lateinit var session: MediaSessionCompat
     private var player: MediaPlayer? = null
     private val playlistTrackIds = mutableListOf<String>()
-    private var tracksCache = mutableMapOf<String, Track>()
+    private var tracksCache = java.util.concurrent.ConcurrentHashMap<String, Track>()
     
     private var currentIndex = 0
     private var currentStartMs: Long = 0
@@ -285,10 +285,17 @@ class MusicService : LifecycleService() {
     }
 
     private fun refreshCache() {
-        val all = applicationContext.loadTracks()
-        tracksCache.clear()
-        all.forEach { tracksCache[it.id] = it }
-        Log.d(TAG, "Refreshed cache: ${tracksCache.size} tracks")
+        try {
+            val all = applicationContext.loadTracks()
+            val newCache = java.util.concurrent.ConcurrentHashMap<String, Track>()
+            all.forEach { track ->
+                track?.let { newCache[it.id] = it }
+            }
+            tracksCache = newCache
+            Log.d(TAG, "Refreshed cache: ${tracksCache.size} tracks")
+        } catch (e: Exception) {
+            Log.e(TAG, "Error refreshing cache", e)
+        }
     }
 
     private val positionUpdater = object : Runnable {

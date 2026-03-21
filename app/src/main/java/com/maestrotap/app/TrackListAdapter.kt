@@ -53,6 +53,14 @@ class TrackListAdapter(
     var associatedPlaylist: Playlist? = null
 ) : RecyclerView.Adapter<TrackListAdapter.TrackViewHolder>() {
 
+    init {
+        setHasStableIds(true)
+    }
+
+    override fun getItemId(position: Int): Long {
+        return playlist[position].id.hashCode().toLong()
+    }
+
     private val TAG = "TrackListAdapter"
     private var expandedTrimPosition = -1
     private var expandedVolumePosition = -1
@@ -177,22 +185,29 @@ class TrackListAdapter(
 
         val isCue = track.uri.scheme == "maestrotap"
 
-        // Forcefully reset background to prevent 'shadows' from recycled views
+        // ABSOLUTE ISOLATION: Reset every single possible modified view state to prevent recycled shadows
         holder.itemContainer?.setBackgroundColor(if (isCurrent) playingColor else if (isCue) cueBgColor else defaultColor)
+        holder.titleTextView?.alpha = 1.0f
+        holder.titleTextView?.translationX = 0f
         
         if (isCue) {
             val host = track.uri.host?.lowercase() ?: "media"
             val action = track.uri.pathSegments.getOrNull(0)?.lowercase() ?: "start"
             val target = track.uri.pathSegments.getOrNull(1) ?: "0"
             
-            // Show only cue controls, hide ALL audio related elements
+            // SHOW ONLY CUE CONTROLS
             holder.cueControlsContainer?.visibility = View.VISIBLE
+            
+            // HIDE ALL AUDIO ELEMENTS (Standard and Expanded)
             holder.durationTextView?.visibility = View.GONE
             holder.btnExpandTrim?.visibility = View.GONE
             holder.btnExpandVolume?.visibility = View.GONE
             holder.seekBarContainer?.visibility = View.GONE
             holder.trimControlsLayout?.visibility = View.GONE
             holder.volumeControlsLayout?.visibility = View.GONE
+            holder.btnLinkSfx?.visibility = View.GONE
+            holder.btnLoop?.visibility = View.GONE
+            holder.btnRunThrough?.visibility = View.GONE
 
             val actionIcon = when(host) {
                 "camera" -> android.R.drawable.ic_menu_camera
@@ -207,32 +222,61 @@ class TrackListAdapter(
             holder.btnCueTarget?.text = if (target == "0") "ALL" else target
 
             holder.btnCueActionToggle?.setOnClickListener {
+                val currentPos = holder.bindingAdapterPosition
+                if (currentPos == RecyclerView.NO_POSITION) return@setOnClickListener
+                
+                val host = track.uri.host?.lowercase() ?: "media"
+                val action = track.uri.pathSegments.getOrNull(0)?.lowercase() ?: "start"
+                val target = track.uri.pathSegments.getOrNull(1) ?: "0"
+
                 val newAction = if (action == "start") "stop" else "start"
                 val newUri = android.net.Uri.parse("maestrotap://$host/$newAction/$target")
                 track.uri = newUri
                 track.title = "[${host.uppercase()} ${if(target=="0")"ALL" else target} ${newAction.uppercase()}] Media Cue"
-                notifyItemChanged(position, "STATE_UPDATE")
-                listener.onTrackUpdated(position, track)
+                
+                notifyItemChanged(currentPos, "STATE_UPDATE")
+                listener.onTrackUpdated(currentPos, track)
             }
 
-            holder.btnCueTarget?.setOnClickListener {
-                val currentId = target.toIntOrNull() ?: 0
-                val nextId = (currentId + 1) % 5
-                val newUri = android.net.Uri.parse("maestrotap://$host/$action/$nextId")
-                track.uri = newUri
-                track.title = "[${host.uppercase()} ${if(nextId==0)"ALL" else nextId} ${action.uppercase()}] Media Cue"
-                notifyItemChanged(position, "STATE_UPDATE")
-                listener.onTrackUpdated(position, track)
+            holder.btnCueTarget?.setOnClickListener { v ->
+                val currentPos = holder.bindingAdapterPosition
+                if (currentPos == RecyclerView.NO_POSITION) return@setOnClickListener
+
+                val host = track.uri.host?.lowercase() ?: "media"
+                val action = track.uri.pathSegments.getOrNull(0)?.lowercase() ?: "start"
+                
+                val popup = androidx.appcompat.widget.PopupMenu(context, v)
+                val targets = listOf("ALL", "1", "2", "3", "4")
+                targets.forEachIndexed { index, name ->
+                    popup.menu.add(0, index, index, name)
+                }
+                
+                popup.setOnMenuItemClickListener { menuItem ->
+                    val nextId = menuItem.itemId
+                    val newUri = android.net.Uri.parse("maestrotap://$host/$action/$nextId")
+                    track.uri = newUri
+                    track.title = "[${host.uppercase()} ${if(nextId==0)"ALL" else nextId} ${action.uppercase()}] Media Cue"
+                    
+                    notifyItemChanged(currentPos, "STATE_UPDATE")
+                    listener.onTrackUpdated(currentPos, track)
+                    true
+                }
+                popup.show()
             }
 
             holder.titleTextView?.text = track.title
             holder.titleTextView?.setTextColor(actionColor)
         } else {
-            // Hide cue controls, show standard audio elements
+            // HIDE CUE CONTROLS
             holder.cueControlsContainer?.visibility = View.GONE
+            
+            // SHOW STANDARD AUDIO ELEMENTS
             holder.durationTextView?.visibility = View.VISIBLE
             holder.btnExpandTrim?.visibility = View.VISIBLE
             holder.btnExpandVolume?.visibility = View.VISIBLE
+            holder.btnLinkSfx?.visibility = View.VISIBLE
+            holder.btnLoop?.visibility = View.VISIBLE
+            holder.btnRunThrough?.visibility = View.VISIBLE
             
             holder.titleTextView?.setTextColor(if (isCurrent) whiteColor else defaultTextColor)
             holder.durationTextView?.setTextColor(if (isCurrent) whiteColor else grayColor)

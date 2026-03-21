@@ -7,7 +7,8 @@ import io.flic.flic2libandroid.Flic2Button
 import io.flic.flic2libandroid.Flic2Manager
 import io.flic.flic2libandroid.Flic2ScanCallback
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch // Import launch
+import kotlinx.coroutines.launch 
+import kotlinx.coroutines.Dispatchers
 import android.app.AlertDialog
 import android.text.TextWatcher // Import TextWatcher
 import android.content.Context
@@ -59,6 +60,7 @@ import android.os.Looper
 import android.content.BroadcastReceiver // Import BroadcastReceiver
 import android.view.WindowManager
 import com.maestrotap.app.databinding.ActivityMainBinding
+import androidx.compose.runtime.*
 
 class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionListener, TrackMoveListener {
 
@@ -662,27 +664,29 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 SettingsDialog().show(supportFragmentManager, "SettingsDialog")
             }
 
-            binding.cameraComposeView.apply {
+                    binding.cameraComposeView.apply {
                 setViewCompositionStrategy(androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnLifecycleDestroyed(this@MainActivity))
                 setContent {
+                    var lastCueClickTime by remember { mutableStateOf(0L) }
                     com.maestrotap.app.camera.IntegratedCameraUI(
                     onAddCueTrack = { type, targetId, action ->
+                        val now = System.currentTimeMillis()
+                        if (now - lastCueClickTime < 500) return@IntegratedCameraUI // Debounce
+                        lastCueClickTime = now
+
                         val cueUri = Uri.parse("maestrotap://$type/$action/$targetId")
-                        val existingCue = allSavedTracks.find { it.uri == cueUri }
+                        val cueTrack = Track(
+                            uri = cueUri,
+                            title = "[${type.uppercase()} ${if(targetId==0)"ALL" else targetId} ${action.uppercase()}] Media Cue",
+                            durationMs = 0L
+                        )
                         
-                        val cueTrack = if (existingCue != null) {
-                            // Reuse existing library track but as a new instance for the playlist
-                            existingCue.copy(id = java.util.UUID.randomUUID().toString())
-                        } else {
-                            val newCue = Track(
-                                uri = cueUri,
-                                title = "[${type.uppercase()} ${if(targetId==0)"ALL" else targetId} ${action.uppercase()}] Media Cue",
-                                durationMs = 0L
-                            )
-                            allSavedTracks.add(newCue)
+                        // Add to master library so service can find it by ID
+                        allSavedTracks.add(cueTrack)
+                        
+                        lifecycleScope.launch(Dispatchers.IO) {
                             saveTracks(allSavedTracks)
                             notifyServiceCacheRefresh()
-                            newCue
                         }
                         
                         addTrackToSpecificActiveList(cueTrack, 0)
@@ -1082,25 +1086,29 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         if (listToUpdate != null && index >= 0 && index < listToUpdate.size) {
             listToUpdate[index] = updatedTrack
             
-            // CRITICAL: Update the master list so the background service sees the changes
-            val allIdx = allSavedTracks.indexOfFirst { it.id == updatedTrack.id }
-            if (allIdx != -1) {
-                allSavedTracks[allIdx] = updatedTrack
-                saveTracks(allSavedTracks)
-            } else {
-                // If it's a special track (like camera) not in master list, add it or update it by URI
-                val uriIdx = allSavedTracks.indexOfFirst { it.uri == updatedTrack.uri }
-                if (uriIdx != -1) {
-                    allSavedTracks[uriIdx] = updatedTrack
-                    saveTracks(allSavedTracks)
+            // Move expensive I/O and JSON work to background
+            lifecycleScope.launch(Dispatchers.IO) {
+                // Update master list
+                val allIdx = allSavedTracks.indexOfFirst { it.id == updatedTrack.id }
+                if (allIdx != -1) {
+                    allSavedTracks[allIdx] = updatedTrack
+                } else {
+                    // Fallback search by URI for special tracks
+                    val uriIdx = allSavedTracks.indexOfFirst { it.uri == updatedTrack.uri }
+                    if (uriIdx != -1) {
+                        allSavedTracks[uriIdx] = updatedTrack
+                    }
                 }
+                
+                // Save everything
+                saveTracks(allSavedTracks)
+                if (activeTab == binding.tabControls) {
+                    saveActiveListsState(activeLists, currentActiveListIndex)
+                }
+                savePlaylists(allPlaylists)
+                
+                notifyServiceCacheRefresh()
             }
-
-            if (activeTab == binding.tabControls) {
-                saveActiveListsState(activeLists, currentActiveListIndex)
-            }
-            
-            notifyServiceCacheRefresh()
 
             if (activeTab == binding.tabControls && currentActiveListIndex == 0 && index == currentTrackIndex) {
                 notifyServiceCurrentTrackUpdate()
