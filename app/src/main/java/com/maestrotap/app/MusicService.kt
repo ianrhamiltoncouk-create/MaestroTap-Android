@@ -785,9 +785,14 @@ class MusicService : LifecycleService() {
             if (lastCameraTargetId != targetId && lastCameraTargetId != -1) {
                 // Switching cameras, stop the previous one first
                 sendCameraCommand("STOP_CAMERA", lastCameraTargetId)
+                // Small delay to ensure STOP is processed by StateFlow and network before START is sent
+                handler.postDelayed({
+                    sendCameraCommand("START_CAMERA", targetId)
+                }, 500)
+            } else {
+                // Send network command for remote and local phones listening on UDP 9999
+                sendCameraCommand("START_CAMERA", targetId)
             }
-            // Send network command for remote and local phones listening on UDP 9999
-            sendCameraCommand("START_CAMERA", targetId)
             lastCameraTargetId = targetId
         } else {
             // Send network command for remote and local phones listening on UDP 9999
