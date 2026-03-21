@@ -463,7 +463,7 @@ class MusicService : LifecycleService() {
                     
                     if (playlistTrackIds.isNotEmpty()) {
                         loadPropertiesForCurrentIndex()
-                        if (!isPrepared) { stopInternal(); prepareIfNeeded() }
+                        if (!isPrepared) { stopInternal(false); prepareIfNeeded() }
                     } else { currentIndex = -1; stopInternal() }
                     updateCurrentIndexInPrefs()
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -483,7 +483,7 @@ class MusicService : LifecycleService() {
                 isSwitchArmed = false; updateSwitchArmedStateInPrefs(false)
                 val index = intent.getIntExtra(EXTRA_INDEX, -1)
                 if (index in playlistTrackIds.indices) {
-                    stopInternal(); currentIndex = index; isPrepared = false
+                    stopInternal(false); currentIndex = index; isPrepared = false
                     loadPropertiesForCurrentIndex()
                     if (intent.hasExtra(EXTRA_START_MS)) currentStartMs = intent.getLongExtra(EXTRA_START_MS, 0)
                     if (intent.hasExtra(EXTRA_END_MS)) currentEndMs = intent.getLongExtra(EXTRA_END_MS, -1L).takeIf { it != -1L }
@@ -500,7 +500,7 @@ class MusicService : LifecycleService() {
                 val index = intent.getIntExtra(EXTRA_INDEX, -1)
                 if (index in playlistTrackIds.indices) {
                     if (currentIndex != index || !isPrepared || lastLoadedTrackId != playlistTrackIds[index]) {
-                        stopInternal(); currentIndex = index; isPrepared = false
+                        stopInternal(false); currentIndex = index; isPrepared = false
                         loadPropertiesForCurrentIndex()
                         if (intent.hasExtra(EXTRA_START_MS)) currentStartMs = intent.getLongExtra(EXTRA_START_MS, 0)
                         if (intent.hasExtra(EXTRA_END_MS)) currentEndMs = intent.getLongExtra(EXTRA_END_MS, -1L).takeIf { it != -1L }
@@ -815,10 +815,6 @@ class MusicService : LifecycleService() {
     private fun pauseInternal(withFade: Boolean, autoQueue: Boolean) {
         handler.removeCallbacks(endTrimChecker); positionUpdateHandler.removeCallbacks(positionUpdater)
         
-        // --- AUTO-STOP CAMERA ON PAUSE ---
-        stopStreamInBackground()
-        sendCameraCommand("STOP_CAMERA", 0) // Broadcast stop to all
-        
         val shouldAutoQueue = autoQueue && !currentPauseAndHold
         player?.let { mp ->
             if (mp.isPlaying) {
@@ -837,19 +833,24 @@ class MusicService : LifecycleService() {
         }
     }
 
-    private fun stopInternal() {
+    private fun stopInternal(stopCamera: Boolean = true) {
         handler.removeCallbacks(endTrimChecker); positionUpdateHandler.removeCallbacks(positionUpdater)
         
-        // --- AUTO-STOP CAMERA ON STOP ---
-        stopStreamInBackground()
-        sendCameraCommand("STOP_CAMERA", 0)
+        if (stopCamera) {
+            // --- AUTO-STOP CAMERA ON STOP ---
+            stopStreamInBackground()
+            sendCameraCommand("STOP_CAMERA", 0)
+            lastCameraTargetId = -1
+        }
 
         try { player?.let { if (it.isPlaying || isPrepared) it.stop() } } catch (_: Exception) {}
         activeSfxPlayers.forEach { try { it.stop(); it.release() } catch(_: Exception) {} }
         activeSfxPlayers.clear()
         resetVolumeState()
         isPrepared = false; updatePlaybackState(PlaybackStateCompat.STATE_STOPPED)
-        stopStreamInBackground()
+        if (stopCamera) {
+            stopStreamInBackground()
+        }
     }
 
     private fun seekInternal(pos: Long) {
