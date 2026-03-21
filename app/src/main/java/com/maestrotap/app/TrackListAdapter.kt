@@ -267,8 +267,11 @@ class TrackListAdapter(
         }
     }
 
+    private var lastDeleteTap = 0L
+
     private fun bindNowPlayingControls(holder: TrackViewHolder, track: Track, position: Int, isCurrent: Boolean) {
         val isCue = track.uri.scheme == "maestrotap"
+        val context = holder.itemView.context
         
         holder.allTracksControlsContainer?.visibility = View.GONE
         holder.trackControlsContainer?.visibility = View.VISIBLE
@@ -303,8 +306,8 @@ class TrackListAdapter(
             holder.volumeControlsLayout?.visibility = if (isVolumeExpanded) View.VISIBLE else View.GONE
         }
 
-        val purpleColor = ContextCompat.getColor(holder.itemView.context, R.color.purple_button)
-        val grayColor = ContextCompat.getColor(holder.itemView.context, R.color.light_gray)
+        val purpleColor = ContextCompat.getColor(context, R.color.purple_button)
+        val grayColor = ContextCompat.getColor(context, R.color.light_gray)
 
         holder.btnLinkSfx?.setOnClickListener {
             val pos = holder.bindingAdapterPosition
@@ -313,7 +316,7 @@ class TrackListAdapter(
             }
         }
 
-        val gestureDetector = GestureDetector(holder.itemView.context, object : GestureDetector.SimpleOnGestureListener() {
+        val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 val pos = holder.bindingAdapterPosition
                 if (pos != RecyclerView.NO_POSITION) { listener.onTrackSingleTapped(pos) }
@@ -349,14 +352,27 @@ class TrackListAdapter(
 
         // --- FIXED DELETE LOGIC ---
         if (isCue) {
-            // For cues, use simple tap to delete
+            // For cues: Double-tap to confirm delete safety
             holder.btnDeleteTrack?.setOnTouchListener(null)
             holder.btnDeleteTrack?.setOnClickListener {
-                val pos = holder.bindingAdapterPosition
-                if (pos != RecyclerView.NO_POSITION) listener.onTrackDeleteClicked(pos)
+                val now = System.currentTimeMillis()
+                if (now - lastDeleteTap < 3000) {
+                    // Confirmed within 3 seconds
+                    val pos = holder.bindingAdapterPosition
+                    if (pos != RecyclerView.NO_POSITION) listener.onTrackDeleteClicked(pos)
+                    lastDeleteTap = 0L // Reset
+                } else {
+                    // First tap
+                    lastDeleteTap = now
+                    android.widget.Toast.makeText(context, "Tap again to delete Cue", android.widget.Toast.LENGTH_SHORT).show()
+                    // Visual feedback
+                    holder.btnDeleteTrack.animate().scaleX(1.4f).scaleY(1.4f).setDuration(200).withEndAction {
+                        holder.btnDeleteTrack.animate().scaleX(1.0f).scaleY(1.0f).setDuration(200).start()
+                    }.start()
+                }
             }
         } else {
-            // For audio tracks, use a shorter, more responsive hold
+            // For audio tracks: Use a refined hold with immediate visual growth
             holder.btnDeleteTrack?.setOnClickListener(null)
             holder.btnDeleteTrack?.setOnTouchListener(object : View.OnTouchListener {
                 private val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -377,8 +393,8 @@ class TrackListAdapter(
                         MotionEvent.ACTION_DOWN -> {
                             isDeleted = false
                             v?.parent?.requestDisallowInterceptTouchEvent(true)
-                            handler.postDelayed(runnable, 800) // Reduced to 800ms for responsiveness
-                            v?.animate()?.scaleX(1.3f)?.scaleY(1.3f)?.setDuration(800)?.start()
+                            handler.postDelayed(runnable, 1200) // 1.2s for solid safety
+                            v?.animate()?.scaleX(1.5f)?.scaleY(1.5f)?.setDuration(1200)?.start()
                             return true
                         }
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
