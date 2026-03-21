@@ -668,18 +668,24 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                     com.maestrotap.app.camera.IntegratedCameraUI(
                     onAddCueTrack = { type, targetId, action ->
                         val cueUri = Uri.parse("maestrotap://$type/$action/$targetId")
-                        val cueTrack = Track(
-                            uri = cueUri,
-                            title = "[${type.uppercase()} $targetId ${action.uppercase()}] Media Cue",
-                            durationMs = 0L
-                        )
-                        if (allSavedTracks.none { it.uri == cueTrack.uri }) {
-                            allSavedTracks.add(cueTrack)
+                        val existingCue = allSavedTracks.find { it.uri == cueUri }
+                        
+                        val cueTrack = if (existingCue != null) {
+                            // Reuse existing library track but as a new instance for the playlist
+                            existingCue.copy(id = java.util.UUID.randomUUID().toString())
+                        } else {
+                            val newCue = Track(
+                                uri = cueUri,
+                                title = "[${type.uppercase()} ${if(targetId==0)"ALL" else targetId} ${action.uppercase()}] Media Cue",
+                                durationMs = 0L
+                            )
+                            allSavedTracks.add(newCue)
                             saveTracks(allSavedTracks)
                             notifyServiceCacheRefresh()
+                            newCue
                         }
+                        
                         addTrackToSpecificActiveList(cueTrack, 0)
-                        Toast.makeText(this@MainActivity, "Added ${type.uppercase()} $action to Queue", Toast.LENGTH_SHORT).show()
                     },
                     onClose = {
                         setActiveTab(binding.tabControls)
@@ -1168,43 +1174,48 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     override fun onTrackDeleteClicked(index: Int) {
         if (activeTab == binding.tabControls && currentActiveListIndex == 0 && index >= 0 && index < activeLists.getOrNull(0)?.tracks?.size ?: 0) {
             val currentList = activeLists[0].tracks
-            if (index < 0 || index >= currentList.size) {
-                Log.e("MainActivity", "Attempted to delete track at invalid index $index from Now Playing")
-                return
-            }
-            val removedTrack: Track = currentList.removeAt(index)
-            Log.d("MainActivity", "Removed from Now Playing: ${removedTrack.title}")
-            if(::trackListAdapter.isInitialized && !activeLists[0].isMinimized) {
-                trackListAdapter.notifyItemRemoved(index); trackListAdapter.notifyItemRangeChanged(index, currentList.size - index)
-            }
+            if (index < 0 || index >= currentList.size) return
+            
+            val trackToDelete = currentList[index]
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Remove Track?")
+                .setMessage("Delete '${trackToDelete.title}' from the queue?")
+                .setPositiveButton("Delete") { _, _ ->
+                    val removedTrack: Track = currentList.removeAt(index)
+                    Log.d("MainActivity", "Removed from Now Playing: ${removedTrack.title}")
+                    if(::trackListAdapter.isInitialized && !activeLists[0].isMinimized) {
+                        trackListAdapter.notifyItemRemoved(index); trackListAdapter.notifyItemRangeChanged(index, currentList.size - index)
+                    }
 
-            val joinedUris: String = currentList.joinToString(";") { it.id }
-            startMusicService(MusicService.ACTION_SET_PLAYLIST, joinedUris)
+                    val joinedUris: String = currentList.joinToString(";") { it.id }
+                    startMusicService(MusicService.ACTION_SET_PLAYLIST, joinedUris)
 
-            if (index == currentTrackIndex) {
-                currentTrackIndex = if (currentList.isEmpty()) -1 else index.coerceAtMost(currentList.size - 1)
-                prefs.edit().putInt("current_track_index", currentTrackIndex).apply()
-                if (currentTrackIndex != -1) onTrackSingleTapped(currentTrackIndex) // Prepare new track 0
-                else {
-                    binding.txtStatus.text = "(0)\ntracks"
-                    startMusicService(MusicService.ACTION_STOP)
-                    // THIS IS THE FIX: Reset the list's identity
-                    val listInfo = activeLists[0]
-                    listInfo.name = getString(R.string.now_playing)
-                    listInfo.associatedPlaylistId = null
-                    updateHeaderText()
+                    if (index == currentTrackIndex) {
+                        currentTrackIndex = if (currentList.isEmpty()) -1 else index.coerceAtMost(currentList.size - 1)
+                        prefs.edit().putInt("current_track_index", currentTrackIndex).apply()
+                        if (currentTrackIndex != -1) onTrackSingleTapped(currentTrackIndex) // Prepare new track 0
+                        else {
+                            binding.txtStatus.text = "(0)\ntracks"
+                            startMusicService(MusicService.ACTION_STOP)
+                            val listInfo = activeLists[0]
+                            listInfo.name = getString(R.string.now_playing)
+                            listInfo.associatedPlaylistId = null
+                            updateHeaderText()
+                        }
+                    } else if (index < currentTrackIndex) {
+                        currentTrackIndex--; prefs.edit().putInt("current_track_index", currentTrackIndex).apply()
+                    }
+
+                    if (::trackListAdapter.isInitialized && !activeLists[0].isMinimized) trackListAdapter.updateCurrentIndex(currentTrackIndex)
+                    if(activeTab == binding.tabControls) binding.txtStatus.text = "(${currentList.size} tracks)"
+                    updateMinimizeHeaderState(0)
+                    if (activeTab == binding.tabControls && currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
+                        updateGlobalRunThroughButtonState(activeLists[0].tracks.all { it.runThrough })
+                    }
+                    saveActiveListsState(activeLists, currentActiveListIndex)
                 }
-            } else if (index < currentTrackIndex) {
-                currentTrackIndex--; prefs.edit().putInt("current_track_index", currentTrackIndex).apply()
-            }
-
-            if (::trackListAdapter.isInitialized && !activeLists[0].isMinimized) trackListAdapter.updateCurrentIndex(currentTrackIndex)
-            // --- FIX 2 ---
-            if(activeTab == binding.tabControls) binding.txtStatus.text = "(${currentList.size} tracks)"
-            updateMinimizeHeaderState(0)
-            if (activeTab == binding.tabControls && currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
-                updateGlobalRunThroughButtonState(activeLists[0].tracks.all { it.runThrough })
-            }
+                .setNegativeButton("Cancel", null)
+                .show()
         } else if (activeTab == binding.varBtnAdd && index >= 0 && index < stagingTracks.size) {
             val removedTrack = stagingTracks.removeAt(index)
             Log.d("MainActivity", "Removed from Staging: ${removedTrack.title}")

@@ -177,26 +177,22 @@ class TrackListAdapter(
 
         val isCue = track.uri.scheme == "maestrotap"
 
-        if (mode != AdapterMode.MULTI_SELECT) {
-            holder.itemContainer?.isActivated = false
-            val bgColor = when {
-                isCurrent -> playingColor
-                isCue -> cueBgColor
-                else -> defaultColor
-            }
-            holder.itemContainer?.setBackgroundColor(bgColor)
-        }
+        // Forcefully reset background to prevent 'shadows' from recycled views
+        holder.itemContainer?.setBackgroundColor(if (isCurrent) playingColor else if (isCue) cueBgColor else defaultColor)
         
         if (isCue) {
             val host = track.uri.host?.lowercase() ?: "media"
             val action = track.uri.pathSegments.getOrNull(0)?.lowercase() ?: "start"
             val target = track.uri.pathSegments.getOrNull(1) ?: "0"
             
+            // Show only cue controls, hide ALL audio related elements
             holder.cueControlsContainer?.visibility = View.VISIBLE
             holder.durationTextView?.visibility = View.GONE
             holder.btnExpandTrim?.visibility = View.GONE
             holder.btnExpandVolume?.visibility = View.GONE
             holder.seekBarContainer?.visibility = View.GONE
+            holder.trimControlsLayout?.visibility = View.GONE
+            holder.volumeControlsLayout?.visibility = View.GONE
 
             val actionIcon = when(host) {
                 "camera" -> android.R.drawable.ic_menu_camera
@@ -232,6 +228,7 @@ class TrackListAdapter(
             holder.titleTextView?.text = track.title
             holder.titleTextView?.setTextColor(actionColor)
         } else {
+            // Hide cue controls, show standard audio elements
             holder.cueControlsContainer?.visibility = View.GONE
             holder.durationTextView?.visibility = View.VISIBLE
             holder.btnExpandTrim?.visibility = View.VISIBLE
@@ -239,31 +236,28 @@ class TrackListAdapter(
             
             holder.titleTextView?.setTextColor(if (isCurrent) whiteColor else defaultTextColor)
             holder.durationTextView?.setTextColor(if (isCurrent) whiteColor else grayColor)
-        }
-
-        if (isCurrent) {            // Countdown/Progress toggle
-            val currentPos = (listener as? MainActivity)?.getCurrentPlaybackPos() ?: 0L
             
-            // Sync SeekBar state here too
-            holder.seekBarProgress?.max = track.durationMs.toInt()
-            holder.seekBarProgress?.progress = currentPos.toInt()
+            if (isCurrent) {
+                val currentPos = (listener as? MainActivity)?.getCurrentPlaybackPos() ?: 0L
+                holder.seekBarContainer?.visibility = View.VISIBLE
+                holder.seekBarProgress?.max = track.durationMs.toInt()
+                holder.seekBarProgress?.progress = currentPos.toInt()
 
-            if (showTimeRemaining) {
-                val remaining = (track.durationMs - currentPos).coerceAtLeast(0)
-                holder.durationTextView?.text = "-${formatDuration(remaining)}"
-            } else {
-                holder.durationTextView?.text = formatDuration(currentPos)
-            }
-            holder.durationTextView?.setOnClickListener {
-                showTimeRemaining = !showTimeRemaining
-                val pos = holder.bindingAdapterPosition
-                if (pos != RecyclerView.NO_POSITION) {
-                    notifyItemChanged(pos, "STATE_UPDATE")
+                if (showTimeRemaining) {
+                    val remaining = (track.durationMs - currentPos).coerceAtLeast(0)
+                    holder.durationTextView?.text = "-${formatDuration(remaining)}"
+                } else {
+                    holder.durationTextView?.text = formatDuration(currentPos)
                 }
+                holder.durationTextView?.setOnClickListener {
+                    showTimeRemaining = !showTimeRemaining
+                    notifyItemChanged(holder.bindingAdapterPosition, "STATE_UPDATE")
+                }
+            } else {
+                holder.seekBarContainer?.visibility = View.GONE
+                holder.durationTextView?.text = formatDuration(track.durationMs)
+                holder.durationTextView?.setOnClickListener(null)
             }
-        } else {
-            holder.durationTextView?.text = formatDuration(track.durationMs)
-            holder.durationTextView?.setOnClickListener(null)
         }
     }
 
@@ -350,66 +344,13 @@ class TrackListAdapter(
             }
         }
 
-        // --- FIXED DELETE LOGIC ---
-        if (isCue) {
-            // For cues: Double-tap to confirm delete safety
-            holder.btnDeleteTrack?.setOnTouchListener(null)
-            holder.btnDeleteTrack?.setOnClickListener {
-                val now = System.currentTimeMillis()
-                if (now - lastDeleteTap < 3000) {
-                    // Confirmed within 3 seconds
-                    val pos = holder.bindingAdapterPosition
-                    if (pos != RecyclerView.NO_POSITION) listener.onTrackDeleteClicked(pos)
-                    lastDeleteTap = 0L // Reset
-                } else {
-                    // First tap
-                    lastDeleteTap = now
-                    android.widget.Toast.makeText(context, "Tap again to delete Cue", android.widget.Toast.LENGTH_SHORT).show()
-                    // Visual feedback
-                    holder.btnDeleteTrack.animate().scaleX(1.4f).scaleY(1.4f).setDuration(200).withEndAction {
-                        holder.btnDeleteTrack.animate().scaleX(1.0f).scaleY(1.0f).setDuration(200).start()
-                    }.start()
-                }
+        // --- SIMPLIFIED DELETE LOGIC ---
+        holder.btnDeleteTrack?.setOnTouchListener(null)
+        holder.btnDeleteTrack?.setOnClickListener {
+            val pos = holder.bindingAdapterPosition
+            if (pos != RecyclerView.NO_POSITION) {
+                listener.onTrackDeleteClicked(pos)
             }
-        } else {
-            // For audio tracks: Use a refined hold with immediate visual growth
-            holder.btnDeleteTrack?.setOnClickListener(null)
-            holder.btnDeleteTrack?.setOnTouchListener(object : View.OnTouchListener {
-                private val handler = android.os.Handler(android.os.Looper.getMainLooper())
-                private var isDeleted = false
-                private val runnable = Runnable {
-                    val pos = holder.bindingAdapterPosition
-                    if (pos != RecyclerView.NO_POSITION) {
-                        isDeleted = true
-                        holder.btnDeleteTrack.animate().cancel()
-                        holder.btnDeleteTrack.scaleX = 1.0f
-                        holder.btnDeleteTrack.scaleY = 1.0f
-                        listener.onTrackDeleteClicked(pos)
-                    }
-                }
-
-                override fun onTouch(v: View?, event: MotionEvent?): Boolean {
-                    when (event?.action) {
-                        MotionEvent.ACTION_DOWN -> {
-                            isDeleted = false
-                            v?.parent?.requestDisallowInterceptTouchEvent(true)
-                            handler.postDelayed(runnable, 1200) // 1.2s for solid safety
-                            v?.animate()?.scaleX(1.5f)?.scaleY(1.5f)?.setDuration(1200)?.start()
-                            return true
-                        }
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                            handler.removeCallbacks(runnable)
-                            if (!isDeleted) {
-                                v?.animate()?.cancel()
-                                v?.animate()?.scaleX(1.0f)?.scaleY(1.0f)?.setDuration(200)?.start()
-                            }
-                            v?.parent?.requestDisallowInterceptTouchEvent(false)
-                            return true
-                        }
-                    }
-                    return false
-                }
-            })
         }
 
         if (isCurrent && holder.seekBarProgress != null) {
