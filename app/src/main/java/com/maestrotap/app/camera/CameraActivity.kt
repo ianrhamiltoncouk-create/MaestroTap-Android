@@ -459,7 +459,12 @@ fun MainScreen(onBack: () -> Unit) {
                         
                         if (fullMessage == expectedStart || isGeneralStart) {
                             coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                                if (!isStreaming && !isConnecting) {
+                                if (streamingManager != null) {
+                                // Resume existing connection that might be fading out
+                                streamingManager?.startRecording()
+                                isStreaming = true
+                                isConnecting = false
+                            } else if (!isStreaming && !isConnecting) {
                                     isConnecting = true
                                     val client = StreamingClient()
                                     client.onError = {
