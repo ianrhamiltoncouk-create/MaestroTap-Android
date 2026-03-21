@@ -29,8 +29,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
@@ -150,19 +153,19 @@ fun AppContent(onAddCueTrack: (String, Int, String) -> Unit = {_,_,_->}, onBack:
 
 @Composable
 fun ToolButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, onClick: () -> Unit) {
-    Button(
+    Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().height(60.dp),
-        shape = RoundedCornerShape(16.dp),
-        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = color.copy(alpha = 0.15f), contentColor = color),
-        border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.5f))
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xFF1F1E24),
+        border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.2f))
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Start, modifier = Modifier.fillMaxWidth()) {
-            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(24.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 20.dp)) {
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = color)
             Spacer(modifier = Modifier.width(16.dp))
-            Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            Text(text, style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
             Spacer(modifier = Modifier.weight(1f))
-            Icon(imageVector = Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp), tint = color.copy(alpha = 0.4f))
+            Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = color.copy(alpha = 0.5f))
         }
     }
 }
@@ -174,45 +177,45 @@ fun MediaDashboardScreen(
     onAddCueTrack: (String, Int, String) -> Unit = {_,_,_->},
     onBack: () -> Unit = {}
 ) {
+    val maestroPurple = Color(0xFF9C27B0)
+    val maestroDark = Color(0xFF17161D)
+    val maestroGray = Color(0xFFAAAAAA)
+    val maestroWhite = Color(0xFFEAEAEA)
+
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
+        modifier = Modifier.fillMaxSize().background(maestroDark).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("StageCast Live", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
-        Text("Show Control Dashboard", style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
+        Text("StageCast Live", style = MaterialTheme.typography.headlineLarge, color = maestroPurple, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text("PRO SHOW CONTROL", style = MaterialTheme.typography.labelSmall, color = maestroGray, letterSpacing = 2.sp)
         
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(40.dp))
         
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Button(
-                onClick = onSelectSender, 
-                modifier = Modifier.weight(1f).height(65.dp),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Text("LIVE CAMERA", style = MaterialTheme.typography.labelLarge)
-                }
-            }
-            Button(
-                onClick = onSelectReceiver, 
-                modifier = Modifier.weight(1f).height(65.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Text("PROJECTOR", style = MaterialTheme.typography.labelLarge)
-                }
-            }
+            DashboardCard(
+                title = "LIVE CAMERA",
+                subtitle = "Stream to PC/Projector",
+                icon = Icons.Default.Refresh,
+                color = maestroPurple,
+                onClick = onSelectSender,
+                modifier = Modifier.weight(1f)
+            )
+            DashboardCard(
+                title = "PROJECTOR",
+                subtitle = "Receive from Camera",
+                icon = Icons.Default.Settings,
+                color = maestroGray,
+                onClick = onSelectReceiver,
+                modifier = Modifier.weight(1f)
+            )
         }
 
         Spacer(modifier = Modifier.height(48.dp))
-        Text("STAGE TOOLBOX", style = MaterialTheme.typography.labelLarge, color = Color.Gray)
-        Spacer(modifier = Modifier.height(16.dp))
+        Text("STAGE TOOLBOX", style = MaterialTheme.typography.labelLarge, color = maestroGray, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Spacer(modifier = Modifier.height(20.dp))
 
         // Tool Buttons
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             var lastClick by remember { mutableStateOf(0L) }
             val debounce = 500L
 
@@ -239,12 +242,61 @@ fun MediaDashboardScreen(
             }
         }
 
+        // Connection Status and Reset
+        val context = LocalContext.current
+        if (CameraStateStore.scannedHost != null) {
+            Spacer(modifier = Modifier.height(24.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF1F1E24),
+                border = androidx.compose.foundation.BorderStroke(1.dp, maestroPurple.copy(alpha = 0.2f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("CONNECTED PROJECTOR", style = MaterialTheme.typography.labelSmall, color = maestroPurple)
+                        Text(CameraStateStore.scannedHost ?: "None", style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                    }
+                    androidx.compose.material3.TextButton(
+                        onClick = { 
+                            CameraStateStore.scannedHost = null
+                            val prefs = context.getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE)
+                            prefs.edit().remove("camera_scanned_host").apply()
+                        }
+                    ) {
+                        Text("RESET", color = maestroPurple, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.weight(1f))
         
         androidx.compose.material3.TextButton(onClick = onBack) {
-            Icon(Icons.Default.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp), tint = maestroPurple)
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Back to Music Player")
+            Text("Back to Music Player", color = maestroWhite)
+        }
+    }
+}
+
+@Composable
+fun DashboardCard(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, onClick: () -> Unit, modifier: Modifier) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(110.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xFF1F1E24),
+        border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.3f))
+    ) {
+        Column(modifier = Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Icon(imageVector = icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(title, style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color.Gray, fontSize = 9.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }

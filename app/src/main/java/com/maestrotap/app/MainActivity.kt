@@ -683,11 +683,8 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                         
                         // Add to master library so service can find it by ID
                         allSavedTracks.add(cueTrack)
-                        
-                        lifecycleScope.launch(Dispatchers.IO) {
-                            saveTracks(allSavedTracks)
-                            notifyServiceCacheRefresh()
-                        }
+                        saveTracks(allSavedTracks, sync = true)
+                        notifyServiceCacheRefresh()
                         
                         addTrackToSpecificActiveList(cueTrack, 0)
                     },

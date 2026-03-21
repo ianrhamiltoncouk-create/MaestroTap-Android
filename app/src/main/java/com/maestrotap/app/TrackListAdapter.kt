@@ -178,7 +178,7 @@ class TrackListAdapter(
 
         val playingColor = ContextCompat.getColor(context, R.color.colorTrackPlaying)
         val defaultColor = ContextCompat.getColor(context, R.color.dark_background_subtle)
-        val cueBgColor = Color.parseColor("#1A237E") // Deep Blue for Media Cues
+        val cueBgColor = Color.parseColor("#1A151E") // Maestro Dark Purple for Media Cues
         val whiteColor = ContextCompat.getColor(context, R.color.colorWhite)
         val defaultTextColor = ContextCompat.getColor(context, R.color.colorTextDefault)
         val grayColor = ContextCompat.getColor(context, R.color.light_gray)

@@ -871,7 +871,10 @@ class MusicService : LifecycleService() {
         try { player?.let { if (it.isPlaying || isPrepared) it.stop() } } catch (_: Exception) {}
         activeSfxPlayers.forEach { try { it.stop(); it.release() } catch(_: Exception) {} }
         activeSfxPlayers.clear()
-        resetVolumeState()
+        
+        // Remove resetVolumeState() here as it can cause pops/crackles
+        // The volume will be set correctly when the next track's properties are loaded
+        
         isPrepared = false; updatePlaybackState(PlaybackStateCompat.STATE_STOPPED)
         if (stopCamera) {
             stopStreamInBackground()
@@ -937,6 +940,13 @@ class MusicService : LifecycleService() {
                 currentEndMs = trackData.endMs; currentIsLooping = trackData.isLooping; currentRunThrough = trackData.runThrough
                 currentPauseAndHold = trackData.pauseAndHold; currentVolume = trackData.volume; currentPairedSfxUri = trackData.pairedSfxUri
                 hasFiredSfxForCurrentTrack = false
+            } else {
+                Log.w(TAG, "loadPropertiesForCurrentIndex: No data found for track $trackId. Resetting state.")
+                currentTrackUri = null
+                currentTrackTitle = "Missing Track"
+                currentStartMs = 0L
+                currentEndMs = null
+                isPrepared = false
             }
         }
     }
@@ -953,7 +963,13 @@ class MusicService : LifecycleService() {
     }
 
     private fun releasePlayer() {
-        player?.release(); player = null; isPrepared = false; lastLoadedTrackId = null
+        try {
+            player?.let {
+                if (it.isPlaying) it.stop()
+                it.release()
+            }
+        } catch (_: Exception) {}
+        player = null; isPrepared = false; lastLoadedTrackId = null
     }
 
     private fun updatePlaybackState(state: Int) {

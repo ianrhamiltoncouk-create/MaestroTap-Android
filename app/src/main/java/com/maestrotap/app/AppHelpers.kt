@@ -83,12 +83,14 @@ private const val PREF_ACTIVE_LISTS_JSON = "active_lists_state_json" // New key
 private const val PREF_ACTIVE_LIST_INDEX = "active_list_display_index" // New key
 
 // Save all known tracks (master list)
-fun Context.saveTracks(tracks: List<Track>) {
+fun Context.saveTracks(tracks: List<Track>, sync: Boolean = false) {
     val jsonArray = JSONArray()
     // Filter out potential nulls just in case, though Track itself shouldn't be null
     tracks.filterNotNull().forEach { track -> jsonArray.put(track.toJson()) }
-    getSharedPreferences(PREF, Context.MODE_PRIVATE)
-        .edit().putString(PREF_TRACKS_JSON, jsonArray.toString()).apply()
+    val editor = getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        .edit().putString(PREF_TRACKS_JSON, jsonArray.toString())
+    
+    if (sync) editor.commit() else editor.apply()
 }
 
 
