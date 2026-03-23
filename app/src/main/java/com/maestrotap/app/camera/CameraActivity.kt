@@ -25,12 +25,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.runtime.*
@@ -152,10 +155,10 @@ fun AppContent(onAddCueTrack: (String, Int, String) -> Unit = {_,_,_->}, onBack:
 }
 
 @Composable
-fun ToolButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, onClick: () -> Unit) {
+fun ToolButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, modifier: Modifier = Modifier.fillMaxWidth().height(60.dp), onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().height(60.dp),
+        modifier = modifier,
         shape = RoundedCornerShape(12.dp),
         color = Color(0xFF1F1E24),
         border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.2f))
@@ -166,6 +169,48 @@ fun ToolButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVect
             Text(text, style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
             Spacer(modifier = Modifier.weight(1f))
             Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = color.copy(alpha = 0.5f))
+        }
+    }
+}
+
+@Composable
+fun CueToolButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, modifier: Modifier = Modifier.fillMaxWidth().height(60.dp), onAddCue: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = modifier) {
+        Surface(
+            onClick = { expanded = true },
+            modifier = Modifier.fillMaxSize(),
+            shape = RoundedCornerShape(12.dp),
+            color = Color(0xFF1F1E24),
+            border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.2f))
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 20.dp)) {
+                Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = color)
+                Spacer(modifier = Modifier.width(16.dp))
+                Text(text, style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Spacer(modifier = Modifier.weight(1f))
+                Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = color.copy(alpha = 0.5f))
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.background(Color(0xFF17161D))
+        ) {
+            DropdownMenuItem(
+                text = { Text("Add START Cue (ON)", color = Color.Green) },
+                onClick = { 
+                    expanded = false
+                    onAddCue("start")
+                }
+            )
+            DropdownMenuItem(
+                text = { Text("Add STOP Cue (OFF)", color = Color.Red) },
+                onClick = { 
+                    expanded = false
+                    onAddCue("stop")
+                }
+            )
         }
     }
 }
@@ -183,7 +228,50 @@ fun MediaDashboardScreen(
     val maestroWhite = Color(0xFFEAEAEA)
 
     Column(
-        modifier = Modifier.fillMaxSize().background(maestroDark).padding(24.dp),
+        modifier = Modifier.fillMaxSize().
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+        background(maestroDark).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text("StageCast Live", style = MaterialTheme.typography.headlineLarge, color = maestroPurple, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
@@ -219,55 +307,80 @@ fun MediaDashboardScreen(
             var lastClick by remember { mutableStateOf(0L) }
             val debounce = 500L
 
-            ToolButton(text = "ADD CAMERA CUE", icon = Icons.Default.Refresh, color = Color(0xFF4CAF50)) {
+            CueToolButton(text = "ADD CAMERA CUE", icon = Icons.Default.Refresh, color = Color(0xFF4CAF50)) { action ->
                 val now = System.currentTimeMillis()
                 if (now - lastClick > debounce) {
-                    onAddCueTrack("camera", 1, "start")
+                    onAddCueTrack("camera", 1, action)
                     lastClick = now
                 }
             }
-            ToolButton(text = "ADD IMAGE CUE", icon = Icons.Default.Settings, color = Color(0xFF2196F3)) {
+            CueToolButton(text = "ADD IMAGE CUE", icon = Icons.Default.Settings, color = Color(0xFF2196F3)) { action ->
                 val now = System.currentTimeMillis()
                 if (now - lastClick > debounce) {
-                    onAddCueTrack("image", 1, "start")
+                    onAddCueTrack("image", 1, action)
                     lastClick = now
                 }
             }
-            ToolButton(text = "ADD VIDEO CUE", icon = Icons.Default.Settings, color = Color(0xFFFF9800)) {
+            CueToolButton(text = "ADD VIDEO CUE", icon = Icons.Default.Settings, color = Color(0xFFFF9800)) { action ->
                 val now = System.currentTimeMillis()
                 if (now - lastClick > debounce) {
-                    onAddCueTrack("video", 1, "start")
+                    onAddCueTrack("video", 1, action)
                     lastClick = now
                 }
             }
         }
 
-        // Connection Status and Reset
+        // Connection Status
         val context = LocalContext.current
         if (CameraStateStore.scannedHost != null) {
+            val host = CameraStateStore.scannedHost!!
+            var warningMsg: String? = null
+            
+            try {
+                val en = java.net.NetworkInterface.getNetworkInterfaces()
+                val localIps = mutableListOf<String>()
+                while (en.hasMoreElements()) {
+                    val intf = en.nextElement()
+                    if (!intf.isUp || intf.isLoopback) continue
+                    val enumIpAddr = intf.inetAddresses
+                    while (enumIpAddr.hasMoreElements()) {
+                        val inetAddress = enumIpAddr.nextElement()
+                        if (!inetAddress.isLoopbackAddress && inetAddress is java.net.Inet4Address) {
+                            val ip = inetAddress.hostAddress
+                            if (ip != null) localIps.add(ip)
+                        }
+                    }
+                }
+                
+                if (localIps.isNotEmpty() && host != "127.0.0.1") {
+                    val hostSubnet = host.substringBeforeLast(".")
+                    val hasMatchingSubnet = localIps.any { it.substringBeforeLast(".") == hostSubnet }
+                    if (!hasMatchingSubnet) {
+                        warningMsg = "WARNING: Phone and PC are on different networks!"
+                    }
+                } else if (localIps.isEmpty() && host != "127.0.0.1") {
+                    warningMsg = "WARNING: Phone is not connected to a network!"
+                }
+            } catch (e: Exception) {}
+
             Spacer(modifier = Modifier.height(24.dp))
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
-                color = Color(0xFF1F1E24),
-                border = androidx.compose.foundation.BorderStroke(1.dp, maestroPurple.copy(alpha = 0.2f))
+                color = if (warningMsg != null) Color(0xFF3A1010) else Color(0xFF1F1E24),
+                border = androidx.compose.foundation.BorderStroke(1.dp, if (warningMsg != null) Color.Red.copy(alpha = 0.5f) else maestroPurple.copy(alpha = 0.2f))
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("CONNECTED PROJECTOR", style = MaterialTheme.typography.labelSmall, color = maestroPurple)
-                        Text(CameraStateStore.scannedHost ?: "None", style = MaterialTheme.typography.bodyMedium, color = Color.White)
-                    }
-                    androidx.compose.material3.TextButton(
-                        onClick = { 
-                            CameraStateStore.scannedHost = null
-                            val prefs = context.getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE)
-                            prefs.edit().remove("camera_scanned_host").apply()
+                        Text("CONNECTED PROJECTOR", style = MaterialTheme.typography.labelSmall, color = if (warningMsg != null) Color(0xFFFF5555) else maestroPurple)
+                        Text(host, style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                        if (warningMsg != null) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(warningMsg, style = MaterialTheme.typography.labelSmall, color = Color(0xFFFF8888))
                         }
-                    ) {
-                        Text("RESET", color = maestroPurple, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                     }
                 }
             }
@@ -384,6 +497,44 @@ fun MainScreen(onBack: () -> Unit) {
         context.startService(Intent(context, com.maestrotap.app.MusicService::class.java).apply {
             action = "com.maestrotap.app.action.UPDATE_CAMERA_SETTINGS"
         })
+    }
+
+    // Auto-Discovery Listener
+    LaunchedEffect(scannedHost) {
+        if (scannedHost == null) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                var socket: java.net.DatagramSocket? = null
+                try {
+                    socket = java.net.DatagramSocket(9998)
+                    socket.soTimeout = 3000
+                    val buffer = ByteArray(256)
+                    val packet = java.net.DatagramPacket(buffer, buffer.size)
+                    while (isActive && scannedHost == null) {
+                        try {
+                            socket.receive(packet)
+                            val fullMessage = String(packet.data, 0, packet.length).trim()
+                            if (fullMessage.startsWith("STAGECAST_RECEIVER_")) {
+                                val ip = fullMessage.removePrefix("STAGECAST_RECEIVER_")
+                                if (android.util.Patterns.IP_ADDRESS.matcher(ip).matches()) {
+                                    coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                                        scannedHost = ip
+                                        context.getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE)
+                                            .edit().putString("camera_scanned_host", ip).apply()
+                                        android.widget.Toast.makeText(context, "Auto-Connected to PC ($ip)!", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        } catch (e: java.net.SocketTimeoutException) {
+                            // ignore timeout and loop
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e("MainScreen", "Discovery Listener error", e)
+                } finally {
+                    socket?.close()
+                }
+            }
+        }
     }
 
     val imageAnalysis = remember(streamQuality) { 
@@ -560,110 +711,24 @@ fun MainScreen(onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(scannedHost) {
-        if (scannedHost != null) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                var socket: java.net.DatagramSocket? = null
-                try {
-                    socket = java.net.DatagramSocket(9999)
-                    socket.soTimeout = 0
-                    val buffer = ByteArray(256)
-                    val packet = java.net.DatagramPacket(buffer, buffer.size)
-                    while (isActive) {
-                        socket.receive(packet)
-                        val fullMessage = String(packet.data, 0, packet.length).trim()
-                        
-                        // Check if message is intended for this camera ID
-                        val targetIdSuffix = if (cameraId > 0) "_$cameraId" else ""
-                        val expectedStart = "START_CAMERA$targetIdSuffix"
-                        val expectedStop = "STOP_CAMERA$targetIdSuffix"
-                        // Only accept general broadcast if message is EXACTLY START_CAMERA
-                        val isGeneralStart = fullMessage == "START_CAMERA"
-                        val isGeneralStop = fullMessage == "STOP_CAMERA"
-                        
-                        if (fullMessage == expectedStart || isGeneralStart) {
-                            coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                                if (streamingManager != null) {
-                                // Resume existing connection that might be fading out
-                                streamingManager?.startRecording()
-                                isStreaming = true
-                                isConnecting = false
-                            } else if (!isStreaming && !isConnecting) {
-                                    isConnecting = true
-                                    val client = StreamingClient()
-                                    client.onError = {
-                                        coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                                            streamingManager?.stopRecording()
-                                            imageAnalysis.clearAnalyzer()
-                                            secondaryImageAnalysis.clearAnalyzer()
-                                            bindCamera(forStreaming = false)
-                                            isStreaming = false
-                                            isConnecting = false
-                                        }
-                                    }
-                                    try {
-                                        client.connect(scannedHost!!, 8888)
-                                        val manager = StreamingManager(context, client)
-                                        manager.manualRotation = manualRotation
-                                        streamingManager = manager
-                                        
-                                        bindCamera(forStreaming = true)
-                                        imageAnalysis.setAnalyzer(cameraExecutor, manager.imageAnalyzer)
-                                        if (isDualCameraEnabled) {
-                                            secondaryImageAnalysis.setAnalyzer(cameraExecutor, manager.secondaryAnalyzer)
-                                        }
-                                        manager.startRecording()
-                                        isStreaming = true
-                                        isConnecting = false
-                                        menuExpanded = false
-                                    } catch (e: Exception) {
-                                        Log.e("MainScreen", "Remote connection or recording start failed", e)
-                                        client.disconnect()
-                                        isConnecting = false
-                                    }
-                                } else if (isStreaming) {
-                                    // Already connected, just go live
-                                    streamingManager?.startRecording()
-                                }
-                            }
-                        } else if (fullMessage == expectedStop || isGeneralStop) {
-                            coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                                if (isStreaming) {
-                                    isStreaming = false
-                                    streamingManager?.stopRecording {
-                                        coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                                            imageAnalysis.clearAnalyzer()
-                                            secondaryImageAnalysis.clearAnalyzer()
-                                            bindCamera(forStreaming = false)
-                                            streamingManager = null
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.e("MainScreen", "UDP Listener error", e)
-                } finally {
-                    socket?.close()
-                }
-            }
-        }
-    }
-
     if (showScanner) {
-        QrCodeScanner { result ->
-            try {
-                val parts = result.split(":")
-                if (parts.size == 2 && android.util.Patterns.IP_ADDRESS.matcher(parts[0]).matches()) {
-                    scannedHost = parts[0]
-                    // Persist host to shared prefs immediately
-                    context.getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE)
-                        .edit().putString("camera_scanned_host", parts[0]).apply()
-                }
-            } catch (e: Exception) { Log.e("AppContent", "Invalid QR code", e) }
-            showScanner = false
-        }
+        QrCodeScanner(
+            onQrCodeScanned = { result ->
+                try {
+                    val parts = result.split(":")
+                    if (parts.size == 2 && android.util.Patterns.IP_ADDRESS.matcher(parts[0]).matches()) {
+                        scannedHost = parts[0]
+                        // Persist host to shared prefs immediately
+                        context.getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE)
+                            .edit().putString("camera_scanned_host", parts[0]).apply()
+                    }
+                } catch (e: Exception) { Log.e("AppContent", "Invalid QR code", e) }
+                showScanner = false
+            },
+            onClose = {
+                showScanner = false
+            }
+        )
     } else {
 
         LaunchedEffect(pipPosition, pipFrame, streamQuality, manualRotation) {
@@ -753,44 +818,51 @@ fun MainScreen(onBack: () -> Unit) {
             }
             
             if (menuExpanded) {
+                val menuBg = Color(0xFF17161D).copy(alpha = 0.95f)
+                val primary = Color(0xFF9C27B0)
+                val textCol = Color(0xFFEAEAEA)
+
                 Surface(
                     modifier = Modifier.align(Alignment.Center).padding(16.dp),
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
+                    color = menuBg,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, primary.copy(alpha = 0.3f))
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp).width(300.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("Camera Routine Settings", style = MaterialTheme.typography.titleLarge)
+                        Text("STAGE CAMERA SETTINGS", style = MaterialTheme.typography.titleMedium, color = primary, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                         Spacer(modifier = Modifier.height(16.dp))
                         
+                        val btnColors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF1F1E24), contentColor = textCol)
+
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Camera ID:", style = MaterialTheme.typography.bodyLarge)
+                            Text("Camera ID:", style = MaterialTheme.typography.bodyLarge, color = textCol)
                             Spacer(modifier = Modifier.width(8.dp))
                             Button(onClick = { 
                                 cameraId = (cameraId + 1) % 5 
                                 // Save phone's own ID to prefs
                                 context.getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE)
                                     .edit().putInt("camera_device_id", cameraId).apply()
-                            }) {
-                                Text(if (cameraId == 0) "All" else "Cam $cameraId")
+                            }, colors = btnColors) {
+                                Text(if (cameraId == 0) "All" else "Cam $cameraId", color = textCol)
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Image Rotation:", style = MaterialTheme.typography.bodyLarge)
+                            Text("Image Rotation:", style = MaterialTheme.typography.bodyLarge, color = textCol)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Button(onClick = { manualRotation = (manualRotation + 90) % 360 }) {
-                                Text("$manualRotation°")
+                            Button(onClick = { manualRotation = (manualRotation + 90) % 360 }, colors = btnColors) {
+                                Text("$manualRotation°", color = textCol)
                             }
                         }
                         Spacer(modifier = Modifier.height(16.dp))
 
                         if (deviceSupportsConcurrentCameras) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Dual Camera (PiP)", style = MaterialTheme.typography.bodyLarge)
+                                Text("Dual Camera (PiP)", style = MaterialTheme.typography.bodyLarge, color = textCol)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Switch(
                                     checked = isDualCameraEnabled,
@@ -799,27 +871,29 @@ fun MainScreen(onBack: () -> Unit) {
                                         if (!it) {
                                             secondaryImageAnalysis.clearAnalyzer()
                                         }
-                                    }
+                                    },
+                                    colors = androidx.compose.material3.SwitchDefaults.colors(checkedThumbColor = primary, checkedTrackColor = primary.copy(alpha=0.5f))
                                 )
                             }
                             
                             if (isDualCameraEnabled) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Position:", style = MaterialTheme.typography.bodyMedium)
+                                    Text("Position:", style = MaterialTheme.typography.bodyMedium, color = textCol)
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Button(onClick = {
                                         val nextIndex = (pipPositionOptions.indexOf(pipPosition) + 1) % pipPositionOptions.size
                                         pipPosition = pipPositionOptions[nextIndex]
-                                    }) {
-                                        Text(pipPosition)
+                                    }, colors = btnColors) {
+                                        Text(pipPosition, color = textCol)
                                     }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Show Frame", style = MaterialTheme.typography.bodyMedium)
+                                    Text("Show Frame", style = MaterialTheme.typography.bodyMedium, color = textCol)
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Switch(
                                         checked = pipFrame,
-                                        onCheckedChange = { pipFrame = it }
+                                        onCheckedChange = { pipFrame = it },
+                                        colors = androidx.compose.material3.SwitchDefaults.colors(checkedThumbColor = primary, checkedTrackColor = primary.copy(alpha=0.5f))
                                     )
                                 }
                             }
@@ -827,29 +901,47 @@ fun MainScreen(onBack: () -> Unit) {
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Stream Quality:", style = MaterialTheme.typography.bodyLarge)
+                            Text("Stream Quality:", style = MaterialTheme.typography.bodyLarge, color = textCol)
                             Spacer(modifier = Modifier.width(8.dp))
                             Button(onClick = {
                                 val nextIndex = (streamQualityOptions.indexOf(streamQuality) + 1) % streamQualityOptions.size
                                 streamQuality = streamQualityOptions[nextIndex]
-                            }) {
-                                Text(streamQuality)
+                            }, colors = btnColors) {
+                                Text(streamQuality, color = textCol)
                             }
                         }
                         Spacer(modifier = Modifier.height(16.dp))
 
-                        if (scannedHost == null) {
-                            if (hotspotSsid != null) {
-                                Text("Hotspot Active! Connect PC to:")
-                                Text("Network: $hotspotSsid", style = MaterialTheme.typography.bodyLarge)
-                                Text("Password: $hotspotPass", style = MaterialTheme.typography.bodyLarge)
+                        if (hotspotSsid != null) {
+                            Text("Hotspot Active!", color = textCol)
+                            Text("Network: $hotspotSsid", style = MaterialTheme.typography.bodyLarge, color = primary)
+                            Text("Password: $hotspotPass", style = MaterialTheme.typography.bodyLarge, color = primary)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            
+                            val qrBmp = remember(hotspotSsid, hotspotPass) {
+                                generateQrCode("WIFI:S:$hotspotSsid;T:WPA;P:$hotspotPass;;", 400)
+                            }
+                            if (qrBmp != null) {
+                                androidx.compose.foundation.Image(
+                                    bitmap = qrBmp.asImageBitmap(),
+                                    contentDescription = "Wi-Fi QR Code",
+                                    modifier = Modifier.size(150.dp).clip(RoundedCornerShape(8.dp))
+                                )
                                 Spacer(modifier = Modifier.height(8.dp))
-                                Button(onClick = { 
-                                    hotspotManager.stopHotspot()
-                                    hotspotSsid = null
-                                    hotspotPass = null
-                                }) { Text("Stop Offline Wi-Fi") }
-                            } else {
+                                Text("Scan to connect Wi-Fi", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+                            
+                            Button(onClick = { 
+                                hotspotManager.stopHotspot()
+                                hotspotSsid = null
+                                hotspotPass = null
+                            }, colors = btnColors) { Text("Stop Offline Wi-Fi", color = textCol) }
+                            Spacer(modifier = Modifier.height(16.dp))
+                        }
+
+                        if (scannedHost == null) {
+                            if (hotspotSsid == null) {
                                 Button(onClick = {
                                     isStartingHotspot = true
                                     hotspotManager.startHotspot(
@@ -863,17 +955,17 @@ fun MainScreen(onBack: () -> Unit) {
                                             isStartingHotspot = false
                                             android.widget.Toast.makeText(context, "Hotspot failed! Make sure GPS is ON.", android.widget.Toast.LENGTH_LONG).show()
                                         }                                    )
-                                }, enabled = !isStartingHotspot) {
-                                    if (isStartingHotspot) CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                                    else Text("Create Phone Wi-Fi Server")
+                                }, enabled = !isStartingHotspot, colors = btnColors) {
+                                    if (isStartingHotspot) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = primary)
+                                    else Text("Create Phone Wi-Fi Server", color = textCol)
                                 }
+                                Spacer(modifier = Modifier.height(8.dp))
                             }
+                            Button(onClick = { showScanner = true; menuExpanded = false }, colors = btnColors) { Text("Scan to Connect", color = textCol) }
                             Spacer(modifier = Modifier.height(8.dp))
-                            Button(onClick = { showScanner = true; menuExpanded = false }) { Text("Scan to Connect") }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Button(onClick = { scannedHost = "127.0.0.1" }) { Text("Connect via USB") }
+                            Button(onClick = { scannedHost = "127.0.0.1" }, colors = btnColors) { Text("Connect via USB", color = textCol) }
                         } else {
-                            Text(if(isStreaming) "Streaming to: $scannedHost" else "Ready to stream to: $scannedHost")
+                            Text(if(isStreaming) "Streaming to: $scannedHost" else "Ready to stream to: $scannedHost", color = textCol)
                             Spacer(modifier = Modifier.height(8.dp))
                             Button(
                                 onClick = {
@@ -922,10 +1014,11 @@ fun MainScreen(onBack: () -> Unit) {
                                         }
                                     }
                                 },
-                                enabled = surfaceProvider != null
+                                enabled = surfaceProvider != null,
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = primary, contentColor = Color.White)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (isStreaming) CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                                if (isStreaming) CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(if (isStreaming) "Stop Stream" else "Start Stream")
                                 }
@@ -933,7 +1026,7 @@ fun MainScreen(onBack: () -> Unit) {
                             Spacer(modifier = Modifier.height(8.dp))
                             Button(onClick = { 
                                 if (!isStreaming) scannedHost = null 
-                            }, enabled = !isStreaming) { Text("Disconnect") }
+                            }, enabled = !isStreaming, colors = btnColors) { Text("Disconnect", color = textCol) }
                         }
                     }
                 }

@@ -169,7 +169,7 @@ class StreamingManager(
         latestSecondaryBitmap = null
         Log.d(TAG, "Recording stopped. Sending slow black frames.")
 
-        // Slow Fade Out Logic
+        // Fast Fade Out Logic to free TCP port for next camera
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             var shouldDisconnect = true
             try {
@@ -177,20 +177,20 @@ class StreamingManager(
                 val canvas = Canvas(blackBitmap)
                 val out = java.io.ByteArrayOutputStream()
 
-                // Send 10 frames of darkening image to simulate a slow fade out
-                for (i in 10 downTo 0) {
+                // Send 5 frames of darkening image to simulate a fast fade out (250ms total)
+                for (i in 5 downTo 0) {
                     if (isRecording) {
                         Log.d(TAG, "Recording restarted during fade out, aborting stop sequence")
                         shouldDisconnect = false
                         return@launch
                     }
-                    canvas.drawColor(android.graphics.Color.argb((i * 25).coerceAtMost(255), 0, 0, 0))
+                    canvas.drawColor(android.graphics.Color.argb((i * 50).coerceAtMost(255), 0, 0, 0))
                     out.reset()
                     blackBitmap.compress(Bitmap.CompressFormat.JPEG, 10, out)
                     val bytes = out.toByteArray()
                     val packet = java.nio.ByteBuffer.allocate(4 + bytes.size).putInt(bytes.size).put(bytes).array()
                     client.sendData(packet)
-                    kotlinx.coroutines.delay(100)
+                    kotlinx.coroutines.delay(50)
                 }
             } catch (e: Exception) { Log.e(TAG, "Failed to send black frame", e) }
             finally {

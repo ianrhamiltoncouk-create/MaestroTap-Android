@@ -31,6 +31,7 @@ import com.maestrotap.app.loadTracks
 import com.maestrotap.app.getUriLabel
 
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 
 import androidx.lifecycle.LifecycleService
 import androidx.camera.core.CameraSelector
@@ -132,6 +133,9 @@ class MusicService : LifecycleService() {
     private var duckingRunnable: Runnable? = null
     private var currentFadedVolume: Float = -1f
 
+    private enum class StreamState { IDLE, CONNECTING, STREAMING, STOPPING }
+    @Volatile private var streamState = StreamState.IDLE
+
     private lateinit var localBroadcastManager: LocalBroadcastManager
 
     private val cameraExecutor = Executors.newSingleThreadExecutor()
@@ -193,80 +197,91 @@ class MusicService : LifecycleService() {
         }
     }
 
-    private fun startStreamInBackground(host: String) {
-        // Safety: Check permission before starting background camera
-        if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            Log.e(TAG, "Cannot start stream: Camera permission not granted yet.")
-            return
-        }
+    private fun startStreamInBackground(host: String): Job {
+        return kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+            synchronized(this@MusicService) {
+                if (streamState != StreamState.IDLE) {
+                    Log.w(TAG, "startStreamInBackground called while not in IDLE state ($streamState). Ignoring.")
+                    return@launch // Return from this coroutine, not the function
+                }
+                streamState = StreamState.CONNECTING
+                Log.d(TAG, "Stream state -> CONNECTING")
+            }
 
-        Log.d(TAG, "startStreamInBackground called for host: $host")
-        if (cameraProvider == null) {
-            Log.d(TAG, "cameraProvider is null, setting up and retrying...")
-            setupCameraProvider()
-            handler.postDelayed({ startStreamInBackground(host) }, 500)
-            return
-        }
+            if (androidx.core.content.ContextCompat.checkSelfPermission(this@MusicService, android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                Log.e(TAG, "Cannot start stream: Camera permission not granted yet.")
+                synchronized(this@MusicService) { streamState = StreamState.IDLE }
+                return@launch
+            }
 
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+            if (cameraProvider == null) {
+                Log.d(TAG, "cameraProvider is null, setting up and retrying...")
+                setupCameraProvider()
+                handler.postDelayed({ startStreamInBackground(host) }, 500)
+                return@launch
+            }
+
             val client = StreamingClient()
             try {
                 client.connect(host, 8888)
                 val manager = StreamingManager(this@MusicService, client)
                 manager.manualRotation = CameraStateStore.manualRotation
-                streamingManager = manager
                 
-                cameraProvider?.unbindAll()
-                
-                imageAnalysis.setAnalyzer(cameraExecutor, manager.imageAnalyzer)
-                imageAnalysis.targetRotation = currentSensorRotation
-                
-                val cameraSelector = if (CameraStateStore.isFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-                
-                try {
+                synchronized(this@MusicService) {
+                    streamingManager = manager
+                    cameraProvider?.unbindAll()
+                    imageAnalysis.setAnalyzer(cameraExecutor, manager.imageAnalyzer)
+                    imageAnalysis.targetRotation = currentSensorRotation
+                    val cameraSelector = if (CameraStateStore.isFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
                     cameraProvider?.bindToLifecycle(this@MusicService, cameraSelector, imageAnalysis)
                     manager.startRecording()
-                    Log.d(TAG, "Background Stream SUCCESS: Connected to $host")
-                    updateForegroundType(true)
-                } catch (e: Exception) {
-                    Log.e(TAG, "CameraX Binding failed on this hardware", e)
-                    client.disconnect()
+                    streamState = StreamState.STREAMING
+                    Log.d(TAG, "Stream state -> STREAMING. Connected to $host")
                 }
+                // Call updateForegroundType outside the synchronized block to avoid potential deadlocks
+                updateForegroundType(true)
+
             } catch (e: Exception) {
                 Log.e(TAG, "Background Stream FAILED: Connection or recording start failed", e)
                 client.disconnect()
+                synchronized(this@MusicService) {
+                    streamState = StreamState.IDLE
+                    Log.d(TAG, "Stream state -> IDLE (due to failure)")
+                }
             }
         }
     }
 
-    private fun updateForegroundType(isCameraActive: Boolean) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val hasCameraPerm = androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    private fun stopStreamInBackground(): Job {
+        return kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+            synchronized(this@MusicService) {
+                if (streamState == StreamState.IDLE || streamState == StreamState.STOPPING) {
+                    return@launch
+                }
+                Log.d(TAG, "stopStreamInBackground called, state -> STOPPING")
+                streamState = StreamState.STOPPING
+            }
+
+            streamingManager?.stopRecording()
+            imageAnalysis.clearAnalyzer()
             
-            val type = if (isCameraActive && hasCameraPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-            } else {
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            }
             try {
-                startForeground(NOTIF_ID, buildNotification(), type)
+                cameraProvider?.unbindAll()
+                cameraProvider = null // Explicitly nullify for fresh start
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to update foreground type", e)
-                // Fallback
-                startForeground(NOTIF_ID, buildNotification(), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                Log.e(TAG, "Ignoring error during unbindAll in stopStream", e)
             }
-        } else {
-            startForeground(NOTIF_ID, buildNotification())
-        }
-    }
 
-    private fun stopStreamInBackground() {
-        Log.d(TAG, "stopStreamInBackground called")
-        streamingManager?.stopRecording()
-        imageAnalysis.clearAnalyzer()
-        cameraProvider?.unbindAll()
-        streamingManager = null
-        updateForegroundType(false)
+            streamingManager = null
+            
+            synchronized(this@MusicService) {
+                streamState = StreamState.IDLE
+                Log.d(TAG, "Stream state -> IDLE")
+            }
+            
+            // Call updateForegroundType outside the synchronized block to avoid potential deadlocks
+            updateForegroundType(false)
+        }
     }
 
     private val duckingReceiver = object : android.content.BroadcastReceiver() {
@@ -316,10 +331,10 @@ class MusicService : LifecycleService() {
 
     private val endTrimChecker = object : Runnable {
         override fun run() {
-            player?.let { p ->
+            player?.let {
                 currentEndMs?.let { endMs ->
-                    if (p.isPlaying && !isFadingOut) {
-                        val currentPos = try { p.currentPosition.toLong() } catch (_: Exception) { -1L }
+                    if (it.isPlaying && !isFadingOut) {
+                        val currentPos = try { it.currentPosition.toLong() } catch (_: Exception) { -1L }
                         if (currentPos == -1L) return
                         if (currentPos >= endMs) {
                             Log.d(TAG, "End trim reached at ${currentPos}ms")
@@ -355,6 +370,58 @@ class MusicService : LifecycleService() {
         updatePlaybackState(PlaybackStateCompat.STATE_NONE)
         setupCameraProvider()
         setupOrientationListener()
+        startNetworkCommandListener()
+    }
+
+    private var networkListenerSocket: java.net.DatagramSocket? = null
+    private fun startNetworkCommandListener(): Job {
+        return kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            try {
+                networkListenerSocket = java.net.DatagramSocket(9999)
+                val buffer = ByteArray(1024)
+                val packet = java.net.DatagramPacket(buffer, buffer.size)
+                Log.d(TAG, "Network command listener started on port 9999")
+                while (true) {
+                    networkListenerSocket?.receive(packet)
+                    val fullMessage = String(packet.data, 0, packet.length).trim()
+                    
+                    val parts = fullMessage.split("::")
+                    val command = parts[0]
+                    val senderId = if (parts.size > 1) parts[1] else null
+                    
+                    val myAndroidId = getAndroidId()
+
+                    // --- IGNORE SELF ---
+                    // If the command was sent from this device, ignore it to prevent loops.
+                    if (senderId != null && senderId == myAndroidId) {
+                        continue
+                    }
+
+                    Log.d(TAG, "Received network command: $command from $senderId")
+                    
+                    // Update local state so UI reacts if open
+                    com.maestrotap.app.camera.CameraStateStore.sendCommand(command)
+                    
+                    val myCamId = com.maestrotap.app.camera.CameraStateStore.cameraId
+                    val targetIdSuffix = if (myCamId > 0) "_$myCamId" else ""
+                    val expectedStart = "START_CAMERA$targetIdSuffix"
+                    val expectedStop = "STOP_CAMERA$targetIdSuffix"
+                    
+                    if (command == expectedStart || command == "START_CAMERA") {
+                        // Check state machine before acting
+                        if (streamState != StreamState.IDLE) continue
+                        val host = com.maestrotap.app.camera.CameraStateStore.scannedHost
+                        if (host != null) {
+                            handler.post { startStreamInBackground(host) }
+                        }
+                    } else if (command == expectedStop || command == "STOP_CAMERA") {
+                        handler.post { stopStreamInBackground() }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Network listener error", e)
+            }
+        }
     }
 
     private fun setupMediaSession() {
@@ -451,6 +518,11 @@ class MusicService : LifecycleService() {
             ACTION_DISARM_SWITCH -> {
                 isSwitchArmed = false
                 updateSwitchArmedStateInPrefs(false)
+            }
+            ACTION_SET_FADE_DURATION -> {
+                val newFadeS = intent.getFloatExtra(EXTRA_FADE_SECONDS, 3.0f)
+                fadeDurationMillis = (newFadeS * 1000).toLong().coerceAtLeast(100L)
+                Log.d(TAG, "Fade duration updated to $fadeDurationMillis ms")
             }
             ACTION_REFRESH_CACHE -> {
                 refreshCache()
@@ -600,16 +672,18 @@ class MusicService : LifecycleService() {
         activeSfxPlayers.clear()
         session.isActive = false
         session.release()
-        stopStreamInBackground()
+        stopStreamInBackground() // Ensure cleanup on destroy
         cameraExecutor.shutdown()
     }
 
-    private fun resetVolumeState() {
+    private fun resetVolumeState(resetPlayerVolume: Boolean = true) {
         duckingRunnable?.let { handler.removeCallbacks(it) }
         duckingRunnable = null
         currentFadedVolume = -1f
         volumeAnimator?.cancel()
-        player?.setVolume(currentVolume, currentVolume)
+        if (resetPlayerVolume) {
+            player?.setVolume(currentVolume, currentVolume)
+        }
     }
 
     private fun startVolumeFade(targetVol: Float, durationMs: Long, onComplete: (() -> Unit)? = null) {
@@ -673,7 +747,10 @@ class MusicService : LifecycleService() {
     private fun ensurePlayer(): Boolean {
         if (player == null) {
             player = MediaPlayer().apply {
-                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                setAudioAttributes(AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build())
                 setOnCompletionListener { handleTrackCompletion() }
                 setOnErrorListener { _, _, _ -> updatePlaybackState(PlaybackStateCompat.STATE_ERROR); true }
             }
@@ -697,6 +774,16 @@ class MusicService : LifecycleService() {
         val trackId = playlistTrackIds[currentIndex]
         val uri = currentTrackUri ?: return false
         
+        // --- MEDIA CUE HANDLING ---
+        if (uri.scheme == "maestrotap") {
+            Log.d(TAG, "prepareIfNeeded: Skip MediaPlayer for media cue track")
+            isPrepared = true
+            lastLoadedTrackId = trackId
+            updateMetadataFor(trackId)
+            updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+            return true
+        }
+
         ensurePlayer(); val p = player ?: return false
         if (isPrepared && lastLoadedTrackId == trackId) {
             p.setVolume(currentVolume, currentVolume)
@@ -707,28 +794,21 @@ class MusicService : LifecycleService() {
             isPrepared = true; lastLoadedTrackId = trackId; updateMetadataFor(trackId)
             p.seekTo(currentStartMs.toInt())
             p.setVolume(currentVolume, currentVolume)
+            
             updatePlaybackState(PlaybackStateCompat.STATE_PAUSED); true
         } catch (e: Exception) {
-            // If it's a media cue URI and fails to load audio, we still want to count it as 'prepared' so the trigger fires
-            if (uri.scheme == "maestrotap") {
-                Log.d(TAG, "prepareIfNeeded: Successfully prepared media cue track")
-                isPrepared = true
-                lastLoadedTrackId = trackId
-                updateMetadataFor(trackId)
-                updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
-                true
-            } else {
-                Log.e(TAG, "prepareIfNeeded: Failed to load real track", e)
-                isPrepared = false; updatePlaybackState(PlaybackStateCompat.STATE_ERROR); false
-            }
-        }    }
+            Log.e(TAG, "prepareIfNeeded: Failed to load real track", e)
+            isPrepared = false; updatePlaybackState(PlaybackStateCompat.STATE_ERROR); false
+        }
+    }
 
     private fun scheduleEndTrimCheck() {
+        if (currentTrackUri?.scheme == "maestrotap") return
         handler.removeCallbacks(endTrimChecker)
         currentEndMs?.let { endMs ->
-            player?.let { p ->
-                if (p.isPlaying) {
-                    val cur = try { p.currentPosition.toLong() } catch (_: Exception) { -1L }
+            player?.let {
+                if (it.isPlaying) {
+                    val cur = try { it.currentPosition.toLong() } catch (_: Exception) { -1L }
                     if (cur == -1L || cur >= endMs) return
                     handler.postDelayed(endTrimChecker, (endMs - cur).coerceIn(50L, 1000L))
                 }
@@ -747,26 +827,45 @@ class MusicService : LifecycleService() {
         } else { @Suppress("DEPRECATION") (audioMgr.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) }
     }
 
+    private fun getAndroidId(): String {
+        return android.provider.Settings.Secure.getString(applicationContext.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
+    }
+
     private fun sendCameraCommand(command: String, targetId: Int = 0) {
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             val finalCommand = if (targetId > 0) "${command}_$targetId" else command
-            
-            // 1. Notify the local app UI directly using the SharedFlow (instant, native)
+            val androidId = getAndroidId()
+            val message = "$finalCommand::$androidId"
+
+            // 1. Notify the local app UI directly (instant)
             com.maestrotap.app.camera.CameraStateStore.sendCommand(finalCommand)
 
             var socket: java.net.DatagramSocket? = null
             try {
                 socket = java.net.DatagramSocket()
                 socket.broadcast = true
+                val data = message.toByteArray()
 
-                val data = finalCommand.toByteArray()
-
-                // 2. Send broadcast to the local network on port 9999 for remote phones
+                // 2. Send broadcast to the local network on port 9999
                 val address = java.net.InetAddress.getByName("255.255.255.255")
                 val packet = java.net.DatagramPacket(data, data.size, address, 9999)
                 socket.send(packet)
-
-                Log.d(TAG, "Sent camera command: $finalCommand (broadcast & native SharedFlow)")
+                
+                // 3. Send targeted packet directly to the PC Receiver
+                val targetHost = com.maestrotap.app.camera.CameraStateStore.scannedHost
+                if (targetHost != null && targetHost != "127.0.0.1") {
+                    try {
+                        val tcpSocket = java.net.Socket()
+                        tcpSocket.connect(java.net.InetSocketAddress(targetHost, 9999), 500)
+                        tcpSocket.getOutputStream().write(data)
+                        tcpSocket.close()
+                    } catch (e: Exception) {
+                        // Fallback to UDP
+                        val targetedPacket = java.net.DatagramPacket(data, data.size, java.net.InetAddress.getByName(targetHost), 9999)
+                        socket.send(targetedPacket)
+                    }
+                }
+                Log.d(TAG, "Sent camera command: $finalCommand")
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to send camera command", e)
             } finally {
@@ -774,36 +873,30 @@ class MusicService : LifecycleService() {
             }
         }
     }
+
     private fun executeMediaCue(uri: Uri) {
         Log.d(TAG, "Executing media cue: $uri")
-        val host = uri.host ?: return // "camera", "image", "video"
-        val pathSegments = uri.pathSegments // ["start", "1"] or ["stop", "0"]
+        val host = uri.host ?: return 
+        val pathSegments = uri.pathSegments 
         if (pathSegments.size < 2) return
 
-        val action = pathSegments[0].uppercase() // "START" or "STOP"
+        val action = pathSegments[0].uppercase() 
         val targetId = pathSegments[1].toIntOrNull() ?: 0
-
-        val commandBase = "${action}_${host.uppercase()}" // e.g., "START_CAMERA", "STOP_IMAGE"
+        val commandBase = "${action}_${host.uppercase()}" 
         
         if (host == "camera") {
             if (action == "START") {
-                if (lastCameraTargetId != targetId && lastCameraTargetId != -1) {
-                    sendCameraCommand("STOP_CAMERA", lastCameraTargetId)
-                    handler.postDelayed({ sendCameraCommand("START_CAMERA", targetId) }, 500)
-                } else {
-                    sendCameraCommand("START_CAMERA", targetId)
-                }
-                lastCameraTargetId = targetId
-            } else {
-                // For STOP, use the specific targetId provided in the cue (e.g., maestrotap://camera/stop/2)
-                // If targetId is 0, it broadcasts STOP to all.
+                // Always send a general stop command first to ensure any active camera is stopped.
+                sendCameraCommand("STOP_CAMERA", 0) // TargetId 0 means stop all
+                // Then, send the start command for the specific camera.
+                // A short delay is necessary to allow the stop command to propagate and previous stream to terminate.
+                handler.postDelayed({ sendCameraCommand("START_CAMERA", targetId) }, 1000) 
+                lastCameraTargetId = targetId // Keep track of which camera is now intended to be active
+            } else { // action == "STOP"
                 sendCameraCommand("STOP_CAMERA", targetId)
-                if (targetId == 0 || targetId == lastCameraTargetId) {
-                    lastCameraTargetId = -1
-                }
+                if (targetId == 0 || targetId == lastCameraTargetId) lastCameraTargetId = -1
             }
         } else {
-            // For IMAGE and VIDEO, just send the command
             sendCameraCommand(commandBase, targetId)
         }
     }
@@ -813,7 +906,7 @@ class MusicService : LifecycleService() {
         
         val uri = currentTrackUri
         if (uri?.scheme == "maestrotap") {
-            // Execute the cue
+            // Execute the cue immediately
             executeMediaCue(uri)
             
             // Auto advance or pause
@@ -841,16 +934,16 @@ class MusicService : LifecycleService() {
         handler.removeCallbacks(endTrimChecker); positionUpdateHandler.removeCallbacks(positionUpdater)
         
         val shouldAutoQueue = autoQueue && !currentPauseAndHold
-        player?.let { mp ->
-            if (mp.isPlaying) {
+        player?.let {
+            if (it.isPlaying) {
                 if (withFade && fadeDurationMillis > 100) {
                     startFadeOut {
-                        mp.pause(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+                        it.pause(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
                         resetVolumeState()
                         if (shouldAutoQueue && !(currentRunThrough || isGlobalRunThroughEnabled) && playlistTrackIds.size > 1) nextInternal(false)
                     }
                 } else {
-                    mp.pause(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+                    it.pause(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
                     resetVolumeState()
                     if (shouldAutoQueue && !(currentRunThrough || isGlobalRunThroughEnabled) && playlistTrackIds.size > 1) nextInternal(false)
                 }
@@ -891,11 +984,11 @@ class MusicService : LifecycleService() {
     private fun startFadeOut(onFadeComplete: () -> Unit) {
         volumeAnimator?.cancel()
         isFadingOut = true
-        player?.let { mp ->
+        player?.let {
             val startVolForFadeOut = if (currentFadedVolume >= 0f) currentFadedVolume else currentVolume
             volumeAnimator = ValueAnimator.ofFloat(startVolForFadeOut, 0.0f).apply {
                 duration = fadeDurationMillis; interpolator = LinearInterpolator()
-                addUpdateListener { anim -> try { val v = anim.animatedValue as Float; mp.setVolume(v, v) } catch (_: Exception) {} }
+                addUpdateListener { anim -> try { val v = anim.animatedValue as Float; it.setVolume(v, v) } catch (_: Exception) {} }
                 addListener(object : android.animation.AnimatorListenerAdapter() {
                     override fun onAnimationEnd(a: android.animation.Animator) { isFadingOut = false; onFadeComplete() }
                 })
@@ -1003,6 +1096,27 @@ class MusicService : LifecycleService() {
             } else {
                 startForeground(NOTIF_ID, buildNotification())
             }
+        }
+    }
+
+    private fun updateForegroundType(isCameraActive: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val hasCameraPerm = ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            
+            val type = if (isCameraActive && hasCameraPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            } else {
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            }
+            try {
+                startForeground(NOTIF_ID, buildNotification(), type)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to update foreground type", e)
+                // Fallback
+                startForeground(NOTIF_ID, buildNotification(), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            }
+        } else {
+            startForeground(NOTIF_ID, buildNotification())
         }
     }
 

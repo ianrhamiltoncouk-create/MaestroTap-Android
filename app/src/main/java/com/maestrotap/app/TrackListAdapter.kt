@@ -189,6 +189,8 @@ class TrackListAdapter(
         holder.itemContainer?.setBackgroundColor(if (isCurrent) playingColor else if (isCue) cueBgColor else defaultColor)
         holder.titleTextView?.alpha = 1.0f
         holder.titleTextView?.translationX = 0f
+        holder.titleTextView?.setTextColor(if (isCurrent) whiteColor else defaultTextColor)
+        holder.btnCueActionToggle?.colorFilter = null // CLEAR COLOR FILTER BY DEFAULT
         
         if (isCue) {
             val host = track.uri.host?.lowercase() ?: "media"
@@ -221,29 +223,14 @@ class TrackListAdapter(
             
             holder.btnCueTarget?.text = if (target == "0") "ALL" else target
 
-            holder.btnCueActionToggle?.setOnClickListener {
-                val currentPos = holder.bindingAdapterPosition
-                if (currentPos == RecyclerView.NO_POSITION) return@setOnClickListener
-                
-                val host = track.uri.host?.lowercase() ?: "media"
-                val action = track.uri.pathSegments.getOrNull(0)?.lowercase() ?: "start"
-                val target = track.uri.pathSegments.getOrNull(1) ?: "0"
-
-                val newAction = if (action == "start") "stop" else "start"
-                val newUri = android.net.Uri.parse("maestrotap://$host/$newAction/$target")
-                track.uri = newUri
-                track.title = "[${host.uppercase()} ${if(target=="0")"ALL" else target} ${newAction.uppercase()}] Media Cue"
-                
-                notifyItemChanged(currentPos, "STATE_UPDATE")
-                listener.onTrackUpdated(currentPos, track)
-            }
-
+            // Target selector remains functional if needed, but the main toggle is static
             holder.btnCueTarget?.setOnClickListener { v ->
                 val currentPos = holder.bindingAdapterPosition
                 if (currentPos == RecyclerView.NO_POSITION) return@setOnClickListener
-
-                val host = track.uri.host?.lowercase() ?: "media"
-                val action = track.uri.pathSegments.getOrNull(0)?.lowercase() ?: "start"
+                
+                val latestTrack = playlist[currentPos]
+                val host = latestTrack.uri.host?.lowercase() ?: "media"
+                val action = latestTrack.uri.pathSegments.getOrNull(0)?.lowercase() ?: "start"
                 
                 val popup = androidx.appcompat.widget.PopupMenu(context, v)
                 val targets = listOf("ALL", "1", "2", "3", "4")
@@ -254,11 +241,11 @@ class TrackListAdapter(
                 popup.setOnMenuItemClickListener { menuItem ->
                     val nextId = menuItem.itemId
                     val newUri = android.net.Uri.parse("maestrotap://$host/$action/$nextId")
-                    track.uri = newUri
-                    track.title = "[${host.uppercase()} ${if(nextId==0)"ALL" else nextId} ${action.uppercase()}] Media Cue"
+                    latestTrack.uri = newUri
+                    latestTrack.title = "[${host.uppercase()} ${if(nextId==0)"ALL" else nextId} ${action.uppercase()}] Media Cue"
                     
                     notifyItemChanged(currentPos, "STATE_UPDATE")
-                    listener.onTrackUpdated(currentPos, track)
+                    listener.onTrackUpdated(currentPos, latestTrack)
                     true
                 }
                 popup.show()

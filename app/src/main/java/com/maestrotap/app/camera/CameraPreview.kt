@@ -15,6 +15,7 @@ fun CameraPreview(
         factory = { context ->
             PreviewView(context).apply {
                 implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                scaleType = PreviewView.ScaleType.FILL_CENTER
             }.also {
                 onSurfaceProviderReady(it.surfaceProvider)
             }

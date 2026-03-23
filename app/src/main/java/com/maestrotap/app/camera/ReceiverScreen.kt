@@ -3,36 +3,83 @@ package com.maestrotap.app.camera
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.graphics.BitmapFactory
-import android.net.wifi.WifiManager
+import android.net.Uri
 import android.util.Log
 import android.util.Rational
-import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import android.widget.VideoView
+import kotlinx.coroutines.*
 import java.io.InputStream
 import java.net.ServerSocket
 import java.net.Socket
-import java.util.Formatter
 import java.net.NetworkInterface
 import java.util.Collections
 import java.net.InetSocketAddress
+import java.net.DatagramSocket
+import java.net.DatagramPacket
+
+// Extension to get filename from Uri
+fun Uri.getFileName(context: Context): String {
+    var result: String? = null
+    if (scheme == "content") {
+        val cursor = context.contentResolver.query(this, null, null, null, null)
+        try {
+            if (cursor != null && cursor.moveToFirst()) {
+                val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (nameIndex != -1) {
+                    result = cursor.getString(nameIndex)
+                }
+            }
+        } finally {
+            cursor?.close()
+        }
+    }
+    if (result == null) {
+        result = path
+        val cut = result?.lastIndexOf('/') ?: -1
+        if (cut != -1) {
+            result = result?.substring(cut + 1)
+        }
+    }
+    return result ?: "Unknown"
+}
+
+fun Context.findActivity(): android.app.Activity? {
+    var context = this
+    while (context is android.content.ContextWrapper) {
+        if (context is android.app.Activity) return context
+        context = context.baseContext
+    }
+    return null
+}
 
 fun getLocalIpAddress(): String {
     try {
@@ -54,100 +101,387 @@ fun getLocalIpAddress(): String {
 @Composable
 fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    
     var ipAddress by remember { mutableStateOf("0.0.0.0") }
-    var currentImage by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var currentStreamImage by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var isConnected by remember { mutableStateOf(false) }
-    var stretchVideo by remember { mutableStateOf(false) }
+    var stretchMedia by remember { mutableStateOf(false) }
+    
+    // Media Library State
+    val prefs = remember { context.getSharedPreferences("projector_prefs", Context.MODE_PRIVATE) }
+    val imageSlots = remember { mutableStateListOf<String?>().apply { 
+        repeat(5) { add(prefs.getString("image_slot_$it", null)) } 
+    } }
+    val videoSlots = remember { mutableStateListOf<String?>().apply { 
+        repeat(5) { add(prefs.getString("video_slot_$it", null)) } 
+    } }
 
-    LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
+    // Active Media State
+    var activeImageType by remember { mutableStateOf<String?>(null) } // "STREAM", "IMAGE", "VIDEO"
+    var activeImageUrl by remember { mutableStateOf<Uri?>(null) }
+    var activeVideoUrl by remember { mutableStateOf<Uri?>(null) }
+
+    LaunchedEffect(activeImageType, isConnected) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            val activity = context.findActivity()
             try {
-                var ip = getLocalIpAddress()
-                if (ip == "0.0.0.0") {
-                    ip = "192.168.43.1" // Fallback Hotspot IP
-                }
-                ipAddress = ip
-
-                val serverSocket = ServerSocket()
-                serverSocket.reuseAddress = true
-                serverSocket.bind(InetSocketAddress("0.0.0.0", 8888))
-                while (isActive) {
-                    val socket = serverSocket.accept()
-                    isConnected = true
-                    handleConnection(socket) { bmp ->
-                        currentImage = bmp.asImageBitmap()
-                    }
-                    isConnected = false
-                    currentImage = null
+                if (activeImageType != null || isConnected) {
+                    val params = PictureInPictureParams.Builder()
+                        .setAspectRatio(Rational(16, 9))
+                        .setAutoEnterEnabled(true)
+                        .build()
+                    activity?.setPictureInPictureParams(params)
+                } else {
+                    val params = PictureInPictureParams.Builder()
+                        .setAutoEnterEnabled(false)
+                        .build()
+                    activity?.setPictureInPictureParams(params)
                 }
             } catch (e: Exception) {
-                Log.e("ReceiverScreen", "Server Error", e)
+                Log.e("ReceiverScreen", "Error setting PiP params", e)
             }
         }
     }
 
-    LaunchedEffect(isConnected) {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            val activity = context as? android.app.Activity
-            if (isConnected) {
-                val params = PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(16, 9))
-                    .setAutoEnterEnabled(true)
-                    .build()
-                activity?.setPictureInPictureParams(params)
-            } else {
-                val params = PictureInPictureParams.Builder()
-                    .setAutoEnterEnabled(false)
-                    .build()
-                activity?.setPictureInPictureParams(params)
+    // Command Listener
+    val command by CameraStateStore.commandFlow.collectAsState()
+    
+    LaunchedEffect(command) {
+        if (command.isEmpty()) return@LaunchedEffect
+        Log.d("ReceiverScreen", "Processing command: $command")
+        
+        val parts = command.split("_")
+        if (parts.size < 2) return@LaunchedEffect
+        
+        val action = parts[0] // START or STOP
+        val type = parts[1] // CAMERA, IMAGE, or VIDEO
+        val slotId = if (parts.size > 2) {
+            // Support formats like START_IMAGE_1::[sender_id]
+            parts[2].split("::")[0].toIntOrNull() ?: 0
+        } else 0
+        
+        if (action == "START") {
+            when (type) {
+                "CAMERA" -> {
+                    // Handled by TCP stream listener setting activeImageType = "STREAM"
+                }
+                "IMAGE" -> {
+                    val path = imageSlots.getOrNull(slotId)
+                    if (path != null) {
+                        activeImageType = "IMAGE"
+                        activeImageUrl = Uri.parse(path)
+                        activeVideoUrl = null
+                    }
+                }
+                "VIDEO" -> {
+                    val path = videoSlots.getOrNull(slotId)
+                    if (path != null) {
+                        activeImageType = "VIDEO"
+                        activeVideoUrl = Uri.parse(path)
+                        activeImageUrl = null
+                    }
+                }
+            }
+        } else { // STOP
+            activeImageType = null
+            activeImageUrl = null
+            activeVideoUrl = null
+            if (type == "CAMERA") currentStreamImage = null
+        }
+        
+        // Clear command after processing
+        CameraStateStore.clearCommand()
+    }
+
+    // Network Services (Broadcaster & Listeners)
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            ipAddress = getLocalIpAddress().let { if (it == "0.0.0.0") "192.168.43.1" else it }
+
+            // 1. UDP Discovery Broadcaster (9998)
+            launch {
+                try {
+                    val udpSocket = DatagramSocket()
+                    udpSocket.broadcast = true
+                    while (isActive) {
+                        val msg = "STAGECAST_RECEIVER_$ipAddress"
+                        val data = msg.toByteArray()
+                        val packet = DatagramPacket(data, data.size, java.net.InetAddress.getByName("255.255.255.255"), 9998)
+                        udpSocket.send(packet)
+                        delay(2000)
+                    }
+                } catch (e: Exception) { Log.e("ReceiverScreen", "UDP Broadcaster error", e) }
+            }
+
+            // 2. TCP Command Listener (9999)
+            launch {
+                try {
+                    ServerSocket().use { serverSocket ->
+                        serverSocket.reuseAddress = true
+                        serverSocket.bind(InetSocketAddress("0.0.0.0", 9999))
+                        while (isActive) {
+                            val client = serverSocket.accept()
+                            scope.launch(Dispatchers.IO) {
+                                try {
+                                    val input = client.getInputStream().bufferedReader()
+                                    val line = input.readLine()
+                                    if (line != null) {
+                                        Log.d("ReceiverScreen", "Received TCP command: $line")
+                                        CameraStateStore.sendCommand(line.trim())
+                                    }
+                                } catch (e: Exception) { Log.e("ReceiverScreen", "TCP Command Client error", e) }
+                                finally { client.close() }
+                            }
+                        }
+                    }
+                } catch (e: Exception) { Log.e("ReceiverScreen", "TCP Command Server error", e) }
+            }
+
+            // 3. UDP Command Listener (9999)
+            launch {
+                try {
+                    val udpSocket = DatagramSocket(9999)
+                    val buffer = ByteArray(1024)
+                    while (isActive) {
+                        val packet = DatagramPacket(buffer, buffer.size)
+                        udpSocket.receive(packet)
+                        val msg = String(packet.data, 0, packet.length).trim()
+                        Log.d("ReceiverScreen", "Received UDP command: $msg")
+                        CameraStateStore.sendCommand(msg)
+                    }
+                } catch (e: Exception) { Log.e("ReceiverScreen", "UDP Command Listener error", e) }
+            }
+
+            // 4. TCP MJPEG Stream Listener (8888)
+            try {
+                ServerSocket().use { serverSocket ->
+                    serverSocket.reuseAddress = true
+                    serverSocket.bind(InetSocketAddress("0.0.0.0", 8888))
+                    Log.d("ReceiverScreen", "MJPEG Server listening on 8888")
+                    
+                    while (isActive) {
+                        val socket = serverSocket.accept()
+                        isConnected = true
+                        activeImageType = "STREAM"
+                        
+                        handleConnection(socket) { bmp ->
+                            currentStreamImage = bmp.asImageBitmap()
+                        }
+                        
+                        isConnected = false
+                        if (activeImageType == "STREAM") activeImageType = null
+                        currentStreamImage = null
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("ReceiverScreen", "MJPEG Server Error", e)
             }
         }
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        if (currentImage != null) {
-            Image(
-                bitmap = currentImage!!,
-                contentDescription = "Stream",
-                modifier = Modifier.fillMaxSize().clickable { stretchVideo = !stretchVideo },
-                contentScale = if (stretchVideo) ContentScale.FillBounds else ContentScale.Fit
-            )
-        } else {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(16.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text("Receiver Mode", color = Color.White, style = MaterialTheme.typography.headlineMedium)
-                Spacer(modifier = Modifier.height(16.dp))
-                
-                if (ipAddress != "0.0.0.0") {
-                    Text("Connect to: $ipAddress:8888", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(16.dp))
-                    
-                    val qrBmp = generateQrCode("$ipAddress:8888")
-                    if (qrBmp != null) {
+        // --- MEDIA RENDERING ---
+        when (activeImageType) {
+            "STREAM" -> {
+                currentStreamImage?.let {
+                    Image(
+                        bitmap = it,
+                        contentDescription = "Stream",
+                        modifier = Modifier.fillMaxSize().clickable { stretchMedia = !stretchMedia },
+                        contentScale = if (stretchMedia) ContentScale.FillBounds else ContentScale.Fit
+                    )
+                }
+            }
+            "IMAGE" -> {
+                activeImageUrl?.let {
+                    val bitmap = remember(it) {
+                        try {
+                            val inputStream = context.contentResolver.openInputStream(it)
+                            BitmapFactory.decodeStream(inputStream)?.asImageBitmap()
+                        } catch (e: Exception) { null }
+                    }
+                    bitmap?.let { b ->
                         Image(
-                            bitmap = qrBmp.asImageBitmap(),
-                            contentDescription = "QR Code",
-                            modifier = Modifier.size(250.dp).background(Color.White)
+                            bitmap = b,
+                            contentDescription = "Image Cue",
+                            modifier = Modifier.fillMaxSize().clickable { stretchMedia = !stretchMedia },
+                            contentScale = if (stretchMedia) ContentScale.FillBounds else ContentScale.Fit
                         )
                     }
-                    
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(if (isConnected) "Connected!" else "Waiting for sender...", color = if (isConnected) Color.Green else Color.Yellow)
-                } else {
-                    Text("Getting IP Address...", color = Color.White)
+                }
+            }
+            "VIDEO" -> {
+                activeVideoUrl?.let {
+                    AndroidView(
+                        factory = { ctx ->
+                            VideoView(ctx).apply {
+                                setVideoURI(it)
+                                setOnPreparedListener { mp -> mp.isLooping = true; start() }
+                                setOnErrorListener { _, _, _ -> true }
+                            }
+                        },
+                        update = { view ->
+                            if (view.tag != it.toString()) {
+                                view.setVideoURI(it)
+                                view.tag = it.toString()
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize().clickable { stretchMedia = !stretchMedia }
+                    )
+                }
+            }
+            null -> {
+                // Dashboard / Setup UI
+                ProjectorSetupUI(
+                    ipAddress = ipAddress,
+                    isConnected = isConnected,
+                    imageSlots = imageSlots,
+                    videoSlots = videoSlots,
+                    onBack = onBack,
+                    onUpdateSlot = { type, idx, uri ->
+                        if (type == "IMAGE") {
+                            imageSlots[idx] = uri?.toString()
+                            prefs.edit().putString("image_slot_$idx", uri?.toString()).apply()
+                        } else {
+                            videoSlots[idx] = uri?.toString()
+                            prefs.edit().putString("video_slot_$idx", uri?.toString()).apply()
+                        }
+                    }
+                )
+            }
+        }
+        
+        // Status Dot (Top Right)
+        if (activeImageType != null) {
+            Box(modifier = Modifier.size(8.dp).align(Alignment.TopEnd).padding(4.dp).background(if (isConnected) Color.Green else Color.Red, RoundedCornerShape(4.dp)))
+        }
+    }
+}
+
+@Composable
+fun ProjectorSetupUI(
+    ipAddress: String,
+    isConnected: Boolean,
+    imageSlots: List<String?>,
+    videoSlots: List<String?>,
+    onBack: () -> Unit,
+    onUpdateSlot: (String, Int, Uri?) -> Unit
+) {
+    val maestroPurple = Color(0xFF9C27B0)
+    
+    Column(modifier = Modifier.fillMaxSize().padding(24.dp)) {
+        // Header
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = maestroPurple)
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Column {
+                Text("PROJECTOR MODE", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
+                Text("In-App Media Receiver", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+            }
+        }
+        
+        Spacer(modifier = Modifier.height(24.dp))
+        
+        // Connection Info Card
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFF1F1E24),
+            border = androidx.compose.foundation.BorderStroke(1.dp, maestroPurple.copy(alpha = 0.3f))
+        ) {
+            Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                val qrBmp = remember(ipAddress) { generateQrCode("$ipAddress:8888", 300) }
+                if (qrBmp != null) {
+                    Image(
+                        bitmap = qrBmp.asImageBitmap(),
+                        contentDescription = "QR",
+                        modifier = Modifier.size(80.dp).clip(RoundedCornerShape(8.dp)).background(Color.White)
+                    )
+                }
+                Spacer(modifier = Modifier.width(16.dp))
+                Column {
+                    Text("RECEIVER IP", style = MaterialTheme.typography.labelSmall, color = maestroPurple)
+                    Text("$ipAddress:8888", style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(if (isConnected) "CONNECTED" else "WAITING FOR SENDER...", color = if (isConnected) Color.Green else Color.Yellow, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
         
-        if (!isPipMode && currentImage == null) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.align(Alignment.TopStart).padding(16.dp)
-            ) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.White)
+        Spacer(modifier = Modifier.height(24.dp))
+        Text("MEDIA LIBRARY SLOTS", style = MaterialTheme.typography.labelLarge, color = Color.Gray, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.height(12.dp))
+        
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item { Text("Images (Slots 1-4)", color = maestroPurple, style = MaterialTheme.typography.labelSmall) }
+            items(4) { i ->
+                val slotIdx = i + 1
+                MediaSlotItem(
+                    label = "Slot $slotIdx",
+                    path = imageSlots[slotIdx],
+                    onPick = { uri -> onUpdateSlot("IMAGE", slotIdx, uri) }
+                )
+            }
+            
+            item { Spacer(modifier = Modifier.height(12.dp)) }
+            item { Text("Videos (Slots 1-4)", color = maestroPurple, style = MaterialTheme.typography.labelSmall) }
+            items(4) { i ->
+                val slotIdx = i + 1
+                MediaSlotItem(
+                    label = "Slot $slotIdx",
+                    path = videoSlots[slotIdx],
+                    onPick = { uri -> onUpdateSlot("VIDEO", slotIdx, uri) },
+                    isVideo = true
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun MediaSlotItem(label: String, path: String?, onPick: (Uri?) -> Unit, isVideo: Boolean = false) {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (e: Exception) {}
+            onPick(uri)
+        }
+    }
+    
+    Surface(
+        onClick = { launcher.launch(if (isVideo) "video/*" else "image/*") },
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xFF17161D),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))
+    ) {
+        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = if (isVideo) Icons.Default.PlayArrow else Icons.Default.Place,
+                contentDescription = null,
+                tint = if (path != null) Color(0xFF4CAF50) else Color.Gray,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                Text(
+                    text = if (path != null) Uri.parse(path).getFileName(context) else "Empty Slot",
+                    color = if (path != null) Color.White else Color.DarkGray,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1
+                )
+            }
+            if (path != null) {
+                IconButton(onClick = { onPick(null) }) {
+                    Icon(Icons.Default.Delete, contentDescription = "Clear", tint = Color.Red.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
+                }
+            } else {
+                Icon(Icons.Default.Add, contentDescription = "Add", tint = Color.Gray, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -159,21 +493,18 @@ private suspend fun handleConnection(socket: Socket, onFrame: suspend (android.g
             val input = java.io.DataInputStream(socket.getInputStream())
             while (isActive) {
                 val size = input.readInt()
-                if (size <= 0 || size > 10 * 1024 * 1024) break // 10MB sanity check
+                if (size <= 0 || size > 10 * 1024 * 1024) break
                 val frameData = ByteArray(size)
                 input.readFully(frameData)
-                
                 val bmp = BitmapFactory.decodeByteArray(frameData, 0, size)
                 if (bmp != null) {
-                    withContext(Dispatchers.Main) {
-                        onFrame(bmp)
-                    }
+                    withContext(Dispatchers.Main) { onFrame(bmp) }
                 }
             }
         } catch (e: Exception) {
             Log.e("ReceiverScreen", "Connection Error", e)
         } finally {
-            socket.close()
+            try { socket.close() } catch (e: Exception) {}
         }
     }
 }

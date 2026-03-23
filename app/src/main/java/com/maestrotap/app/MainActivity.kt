@@ -636,7 +636,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             binding.btnQueueSelected.setOnClickListener {
                 val selectedTracks = trackListAdapter.getSelectedTracks()
                 if (selectedTracks.isNotEmpty()) {
-                    addTracksToSpecificActiveList(selectedTracks, 0)
+                    addTracksToSpecificActiveList(selectedTracks, 0, if (currentActiveListIndex == 0) currentTrackIndex else -1)
                     toggleMultiSelectMode()
                 }
             }
@@ -686,7 +686,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                         saveTracks(allSavedTracks, sync = true)
                         notifyServiceCacheRefresh()
                         
-                        addTrackToSpecificActiveList(cueTrack, 0)
+                        addTrackToSpecificActiveList(cueTrack, 0, if (currentActiveListIndex == 0) currentTrackIndex else -1)
                     },
                     onClose = {
                         setActiveTab(binding.tabControls)
@@ -1276,22 +1276,40 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             onPlayTrackNowClicked(track)
             return
         }
-        addTrackToSpecificActiveList(track, 0)
+        addTrackToSpecificActiveList(track, 0, if (currentActiveListIndex == 0) currentTrackIndex else -1)
     }
 
-    private fun addTracksToSpecificActiveList(tracks: List<Track>, listIndex: Int) {
+    private fun addTracksToSpecificActiveList(tracks: List<Track>, listIndex: Int, atPosition: Int = -1) {
         if (listIndex !in activeLists.indices) return
         val targetListInfo = activeLists[listIndex]
 
         if (!canAddTracks(targetListInfo.tracks.size, tracks.size)) return
 
-        val startIdx = targetListInfo.tracks.size
-        targetListInfo.tracks.addAll(tracks)
+        // IMPORTANT: Copy tracks to prevent shared references when adding multiple times
+        val clonedTracks = tracks.map { it.copy() }
+
+        val actualInsertIdx = if (atPosition in 0..targetListInfo.tracks.size) atPosition else targetListInfo.tracks.size
+        
+        if (actualInsertIdx < targetListInfo.tracks.size) {
+            targetListInfo.tracks.addAll(actualInsertIdx, clonedTracks)
+        } else {
+            targetListInfo.tracks.addAll(clonedTracks)
+        }
 
         if (listIndex == 0) {
+            // If we're adding to the PLAY NOW list, and we inserted at or before current track, 
+            // shift the current track index to maintain highlight on the same song
+            if (actualInsertIdx <= currentTrackIndex && currentTrackIndex != -1) {
+                currentTrackIndex += tracks.size
+                prefs.edit().putInt("current_track_index", currentTrackIndex).apply()
+                if (::trackListAdapter.isInitialized && currentActiveListIndex == 0) {
+                    trackListAdapter.updateCurrentIndex(currentTrackIndex)
+                }
+            }
+
             if (::trackListAdapter.isInitialized && activeTab == binding.tabControls && currentActiveListIndex == 0 && !targetListInfo.isMinimized) {
                 try {
-                    trackListAdapter.notifyItemRangeInserted(startIdx, tracks.size)
+                    trackListAdapter.notifyItemRangeInserted(actualInsertIdx, tracks.size)
                 } catch (e: Exception) {
                     Log.e("MainActivity", "Error notifying adapter insert: ${e.message}")
                     trackListAdapter.notifyDataSetChanged()
@@ -1313,8 +1331,8 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     }
 
 
-    private fun addTrackToSpecificActiveList(track: Track, listIndex: Int) {
-        addTracksToSpecificActiveList(listOf(track), listIndex)
+    private fun addTrackToSpecificActiveList(track: Track, listIndex: Int, atPosition: Int = -1) {
+        addTracksToSpecificActiveList(listOf(track), listIndex, atPosition)
     }
 
     override fun onRemoveTrackFromPlaylist(playlist: Playlist, position: Int) {
@@ -1782,7 +1800,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
         Log.d("MainActivity", "Switching PLAYING list to the list currently at index $targetIndex")
         resetSessionTimer() // Reset timer when switching lists
-        startMusicService(MusicService.ACTION_PAUSE)
+        startMusicService(MusicService.ACTION_PAUSE_ONLY)
 
         val listToMove : LoadedListInfo = activeLists.removeAt(targetIndex)
         activeLists.add(0, listToMove)
