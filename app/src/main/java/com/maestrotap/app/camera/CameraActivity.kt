@@ -1,6 +1,7 @@
 package com.maestrotap.app.camera
 
 import android.Manifest
+import android.app.Activity
 import android.os.Bundle
 import android.content.Intent
 import android.util.Log
@@ -43,6 +44,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,11 +76,8 @@ class CameraActivity : ComponentActivity() {
         // Keep screen on
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         
-        // Hide the status bar and navigation bar to make it truly full-screen
+        // This is still good for the initial setup
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        val windowInsetsController = WindowCompat.getInsetsController(window, window.decorView)
-        windowInsetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        windowInsetsController.hide(WindowInsetsCompat.Type.systemBars())
 
         setContent {
             MaterialTheme {
@@ -98,6 +97,17 @@ fun AppContent(onAddCueTrack: (String, Int, String) -> Unit = {_,_,_->}, onBack:
     val activity = LocalContext.current as? ComponentActivity
     var isPipMode by remember { mutableStateOf(activity?.isInPictureInPictureMode == true) }
 
+    // This is the key change: We re-apply immersive mode on every recomposition.
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.context as Activity).window
+        val insetsController = WindowCompat.getInsetsController(window, view)
+        insetsController.apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
     DisposableEffect(activity) {
         val observer = Consumer<androidx.core.app.PictureInPictureModeChangedInfo> { info ->
             isPipMode = info.isInPictureInPictureMode
@@ -105,15 +115,6 @@ fun AppContent(onAddCueTrack: (String, Int, String) -> Unit = {_,_,_->}, onBack:
         activity?.addOnPictureInPictureModeChangedListener(observer)
         onDispose {
             activity?.removeOnPictureInPictureModeChangedListener(observer)
-        }
-    }
-
-    // Force portrait orientation for the activity to prevent re-creation crashes
-    DisposableEffect(Unit) {
-        val originalOrientation = activity?.requestedOrientation ?: android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        onDispose {
-            activity?.requestedOrientation = originalOrientation
         }
     }
 

@@ -1,5 +1,6 @@
 package com.maestrotap.app.camera
 
+import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -26,16 +27,22 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.VideoView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.*
 import java.io.InputStream
 import java.net.ServerSocket
@@ -121,6 +128,18 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
     var activeImageType by remember { mutableStateOf<String?>(null) } // "STREAM", "IMAGE", "VIDEO"
     var activeImageUrl by remember { mutableStateOf<Uri?>(null) }
     var activeVideoUrl by remember { mutableStateOf<Uri?>(null) }
+
+    val view = LocalView.current
+    val window = (view.context as Activity).window
+    val insetsController = WindowCompat.getInsetsController(window, view)
+
+    SideEffect {
+        insetsController.apply {
+            hide(WindowInsetsCompat.Type.statusBars())
+            hide(WindowInsetsCompat.Type.navigationBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
 
     LaunchedEffect(activeImageType, isConnected) {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
@@ -280,6 +299,8 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
         }
     }
 
+    var isStandby by remember { mutableStateOf(false) }
+
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         // --- MEDIA RENDERING ---
         when (activeImageType) {
@@ -332,28 +353,42 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
                 }
             }
             null -> {
-                // Dashboard / Setup UI
-                ProjectorSetupUI(
-                    ipAddress = ipAddress,
-                    isConnected = isConnected,
-                    imageSlots = imageSlots,
-                    videoSlots = videoSlots,
-                    onBack = onBack,
-                    onUpdateSlot = { type, idx, uri ->
-                        if (type == "IMAGE") {
-                            imageSlots[idx] = uri?.toString()
-                            prefs.edit().putString("image_slot_$idx", uri?.toString()).apply()
-                        } else {
-                            videoSlots[idx] = uri?.toString()
-                            prefs.edit().putString("video_slot_$idx", uri?.toString()).apply()
+                if (isStandby) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black)
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onDoubleTap = { isStandby = false }
+                                )
+                            }
+                    )
+                } else {
+                    // Dashboard / Setup UI
+                    ProjectorSetupUI(
+                        ipAddress = ipAddress,
+                        isConnected = isConnected,
+                        imageSlots = imageSlots,
+                        videoSlots = videoSlots,
+                        onBack = onBack,
+                        onEnterStandby = { isStandby = true },
+                        onUpdateSlot = { type, idx, uri ->
+                            if (type == "IMAGE") {
+                                imageSlots[idx] = uri?.toString()
+                                prefs.edit().putString("image_slot_$idx", uri?.toString()).apply()
+                            } else {
+                                videoSlots[idx] = uri?.toString()
+                                prefs.edit().putString("video_slot_$idx", uri?.toString()).apply()
+                            }
                         }
-                    }
-                )
+                    )
+                }
             }
         }
         
         // Status Dot (Top Right)
-        if (activeImageType != null) {
+        if (activeImageType != null || isStandby) {
             Box(modifier = Modifier.size(8.dp).align(Alignment.TopEnd).padding(4.dp).background(if (isConnected) Color.Green else Color.Red, RoundedCornerShape(4.dp)))
         }
     }
@@ -366,6 +401,7 @@ fun ProjectorSetupUI(
     imageSlots: List<String?>,
     videoSlots: List<String?>,
     onBack: () -> Unit,
+    onEnterStandby: () -> Unit,
     onUpdateSlot: (String, Int, Uri?) -> Unit
 ) {
     val maestroPurple = Color(0xFF9C27B0)
@@ -408,6 +444,16 @@ fun ProjectorSetupUI(
                     Text(if (isConnected) "CONNECTED" else "WAITING FOR SENDER...", color = if (isConnected) Color.Green else Color.Yellow, style = MaterialTheme.typography.labelSmall)
                 }
             }
+        }
+        
+        Spacer(modifier = Modifier.height(24.dp))
+        Button(
+            onClick = onEnterStandby,
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color.DarkGray, contentColor = Color.White),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text("ENTER STANDBY (BLACK SCREEN)", fontWeight = FontWeight.Bold)
         }
         
         Spacer(modifier = Modifier.height(24.dp))
