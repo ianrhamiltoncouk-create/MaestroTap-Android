@@ -33,22 +33,26 @@ class HotspotManager(private val context: Context) {
                     this@HotspotManager.reservation = reservation
                     
                     try {
-                        val config = reservation.wifiConfiguration
-                        if (config != null) {
-                            Log.d("HotspotManager", "SSID (Legacy): ${config.SSID}")
-                            onSuccess(config.SSID, config.preSharedKey)
-                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        @Suppress("DEPRECATION")
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                             val softApConfig = reservation.softApConfiguration
-                            if (softApConfig != null) {
-                                Log.d("HotspotManager", "SSID (R+): ${softApConfig.ssid}")
-                                onSuccess(softApConfig.ssid ?: "Unknown", softApConfig.passphrase ?: "Unknown")
+                            val rawSsid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                softApConfig.wifiSsid?.toString()
                             } else {
-                                Log.e("HotspotManager", "SoftApConfiguration is null")
+                                softApConfig.ssid
+                            }
+                            val ssid = rawSsid?.removePrefix("\"")?.removeSuffix("\"") ?: "Unknown"
+                            Log.d("HotspotManager", "SSID (R+): $ssid")
+                            onSuccess(ssid, softApConfig.passphrase ?: "Unknown")
+                        } else {
+                            val config = reservation.wifiConfiguration
+                            if (config != null) {
+                                Log.d("HotspotManager", "SSID (Legacy): ${config.SSID}")
+                                onSuccess(config.SSID ?: "Unknown", config.preSharedKey ?: "Unknown")
+                            } else {
+                                Log.e("HotspotManager", "wifiConfiguration is null")
                                 onFailure()
                             }
-                        } else {
-                            Log.e("HotspotManager", "Both wifiConfiguration and softApConfiguration are null")
-                            onFailure()
                         }
                     } catch (e: Exception) {
                         Log.e("HotspotManager", "Error parsing hotspot config", e)

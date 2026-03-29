@@ -125,10 +125,20 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp">
 
+            <CheckBox
+                android:id="@+id/selectAllCheckbox"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_alignParentStart="true"
+                android:layout_centerVertical="true"
+                android:visibility="gone"
+                android:buttonTint="@color/colorWhite" />
+
             <TextView
                 android:id="@+id/txtHeader"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_toEndOf="@id/selectAllCheckbox"
                 android:text="@string/main"
                 android:textColor="@color/colorWhite"
                 android:textSize="20sp"
@@ -138,19 +148,7 @@
                 android:drawablePadding="8dp"
                 app:drawableEndCompat="@android:drawable/arrow_down_float"
                 android:layout_centerVertical="true"
-                android:layout_alignParentStart="true"
-                android:layout_toStartOf="@+id/btnDeleteAllTracks"/>
-
-            <ImageButton
-                android:id="@+id/btnDeleteAllTracks"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:src="@drawable/ic_delete_red"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/delete_all_tracks"
-                android:layout_alignParentEnd="true"
-                android:layout_centerVertical="true"
-                android:visibility="gone"/>
+                android:layout_alignParentEnd="true"/>
         </RelativeLayout>
 
 
@@ -159,33 +157,52 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:gravity="end"
+            android:gravity="center_vertical"
             android:visibility="gone"
-            android:layout_marginBottom="8dp">
+            android:layout_marginBottom="8dp"
+            android:padding="4dp">
 
-            <ImageButton
+            <Button
+                android:id="@+id/btnNowSelected"
+                style="@style/Widget.MaterialComponents.Button"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:text="@string/now"
+                android:textColor="@color/colorWhite"
+                android:textSize="12sp"
+                app:backgroundTint="@color/purple_button" />
+
+            <Button
                 android:id="@+id/btnQueueSelected"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:src="@drawable/ic_add_to_queue"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                app:tint="@color/colorWhite"
-                android:contentDescription="@string/add_to_queue" />
+                style="@style/Widget.MaterialComponents.Button"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:text="@string/queue"
+                android:textColor="@color/colorWhite"
+                android:textSize="12sp"
+                app:backgroundTint="@color/purple_button" />
 
-            <ImageButton
+            <Button
                 android:id="@+id/btnPlaylistSelected"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:src="@drawable/ic_playlist_add"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                app:tint="@color/colorWhite"
-                android:contentDescription="@string/add_to_playlist" />
+                style="@style/Widget.MaterialComponents.Button"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:text="@string/playlist"
+                android:textColor="@color/colorWhite"
+                android:textSize="12sp"
+                app:backgroundTint="@color/purple_button" />
 
             <ImageButton
                 android:id="@+id/btnDeleteSelected"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:src="@drawable/ic_delete_white"
+                android:src="@drawable/ic_delete_red"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/delete_selection_toast" />
         </LinearLayout>
@@ -456,11 +473,26 @@
             android:orientation="vertical"
             android:visibility="gone" />
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/trackListRecyclerView"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:overScrollMode="never"/>
+            android:orientation="horizontal">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/trackListRecyclerView"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:overScrollMode="never"/>
+
+            <LinearLayout
+                android:id="@+id/alphabetScroller"
+                android:layout_width="30dp"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:visibility="gone"/>
+        </LinearLayout>
     </LinearLayout>
 
     <androidx.compose.ui.platform.ComposeView

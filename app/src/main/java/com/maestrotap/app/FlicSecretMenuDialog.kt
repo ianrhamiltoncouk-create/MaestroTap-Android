@@ -23,7 +23,7 @@ import io.flic.flic2libandroid.Flic2ScanCallback
 class FlicSecretMenuDialog : DialogFragment() {
 
     private var _binding: DialogFlicSecretMenuBinding? = null
-    private val binding get() = _binding!!
+    private val binding get() = _binding
 
     private lateinit var flicButtonAdapter: FlicButtonAdapter
     private val buttons = mutableListOf<Flic2Button>()
@@ -88,7 +88,7 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
 
-            return binding.root
+            return _binding!!.root
 
 
 
@@ -128,7 +128,7 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
 
-            binding.btnScan.setOnClickListener {
+            binding?.btnScan?.setOnClickListener {
 
 
 
@@ -200,11 +200,11 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
 
-            binding.rvFlicButtons.layoutManager = LinearLayoutManager(context)
+            binding?.rvFlicButtons?.layoutManager = LinearLayoutManager(context)
 
 
 
-            binding.rvFlicButtons.adapter = flicButtonAdapter
+            binding?.rvFlicButtons?.adapter = flicButtonAdapter
 
 
 
@@ -232,7 +232,7 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
 
-            binding.tvFlicStatus.text = if (buttons.isEmpty()) "No buttons found. Press scan to begin." else "${buttons.size} button(s) found."
+            binding?.tvFlicStatus?.text = if (buttons.isEmpty()) "No buttons found. Press scan to begin." else "${buttons.size} button(s) found."
 
 
 
@@ -392,7 +392,7 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
 
-            binding.tvFlicStatus.text = "Scanning..."
+            binding?.tvFlicStatus?.text = "Scanning..."
 
 
 
@@ -404,7 +404,7 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
 
-                    binding.tvFlicStatus.text = "Found paired button: ${button.name}"
+                    binding?.tvFlicStatus?.text = "Found paired button: ${button.name}"
 
 
 
@@ -424,7 +424,7 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
 
-                    binding.tvFlicStatus.text = "Found Flic, connecting..."
+                    binding?.tvFlicStatus?.text = "Found Flic, connecting..."
 
 
 
@@ -440,7 +440,7 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
 
-                    binding.tvFlicStatus.text = "Connected, pairing..."
+                    binding?.tvFlicStatus?.text = "Connected, pairing..."
 
 
 
@@ -464,7 +464,7 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
 
-                        binding.tvFlicStatus.text = "Paired with ${button.name}"
+                        binding?.tvFlicStatus?.text = "Paired with ${button.name}"
 
 
 
@@ -476,7 +476,7 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
 
-                        binding.tvFlicStatus.text = "Scan failed. Please try again."
+                        binding?.tvFlicStatus?.text = "Scan failed. Please try again."
 
 
 

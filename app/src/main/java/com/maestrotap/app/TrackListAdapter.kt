@@ -98,7 +98,7 @@ class TrackListAdapter(
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): TrackViewHolder {
-        val layout = if (mode == AdapterMode.MULTI_SELECT) R.layout.track_list_item else R.layout.track_list_item_unified
+        val layout = R.layout.track_list_item_unified
         val view = LayoutInflater.from(parent.context).inflate(layout, parent, false)
         return TrackViewHolder(view)
     }
@@ -184,6 +184,26 @@ class TrackListAdapter(
         val grayColor = ContextCompat.getColor(context, R.color.light_gray)
 
         val isCue = track.uri.scheme == "maestrotap"
+
+        // Checkbox management
+        val showCheckbox = (mode != AdapterMode.NOW_PLAYING && mode != AdapterMode.STAGING)
+        holder.trackCheckbox?.visibility = if (showCheckbox) View.VISIBLE else View.GONE
+        if (showCheckbox) {
+            holder.trackCheckbox?.setOnCheckedChangeListener(null) // Prevent recursive calls during binding
+            holder.trackCheckbox?.isChecked = track.isSelected
+            holder.itemContainer?.isActivated = track.isSelected
+            holder.trackCheckbox?.setOnCheckedChangeListener { _, isChecked ->
+                track.isSelected = isChecked
+                holder.itemContainer?.isActivated = isChecked
+                onSelectionChanged?.invoke()
+            }
+            // If checkbox is visible, allow clicking the item to toggle it
+            holder.itemContainer?.setOnClickListener {
+                holder.trackCheckbox?.toggle()
+            }
+        } else {
+            holder.itemContainer?.setOnClickListener(null)
+        }
 
         // ABSOLUTE ISOLATION: Reset every single possible modified view state to prevent recycled shadows
         holder.itemContainer?.setBackgroundColor(if (isCurrent) playingColor else if (isCue) cueBgColor else defaultColor)
@@ -397,10 +417,10 @@ class TrackListAdapter(
 
     private fun bindAllTracksControls(holder: TrackViewHolder, track: Track, position: Int) {
         holder.trackControlsContainer?.visibility = View.GONE
-        holder.allTracksControlsContainer?.visibility = View.VISIBLE
-        holder.btnPlayNow?.visibility = View.VISIBLE
-        holder.btnAddToPlaylist?.visibility = View.VISIBLE
-        holder.btnDeleteMaster?.visibility = View.VISIBLE
+        holder.allTracksControlsContainer?.visibility = View.GONE // Hidden as requested by user
+        holder.btnPlayNow?.visibility = View.GONE
+        holder.btnAddToPlaylist?.visibility = View.GONE
+        holder.btnDeleteMaster?.visibility = View.GONE
         holder.btnExpandTrim?.visibility = View.VISIBLE
         holder.btnExpandVolume?.visibility = View.VISIBLE
         holder.seekBarContainer?.visibility = View.GONE
@@ -412,10 +432,10 @@ class TrackListAdapter(
 
     private fun bindPlaylistViewControls(holder: TrackViewHolder, track: Track, position: Int) {
         holder.trackControlsContainer?.visibility = View.GONE
-        holder.allTracksControlsContainer?.visibility = View.VISIBLE
-        holder.btnPlayNow?.visibility = View.VISIBLE
-        holder.btnAddToPlaylist?.visibility = View.VISIBLE
-        holder.btnDeleteFromPlaylist?.visibility = View.VISIBLE
+        holder.allTracksControlsContainer?.visibility = View.GONE // Hidden as requested by user
+        holder.btnPlayNow?.visibility = View.GONE
+        holder.btnAddToPlaylist?.visibility = View.GONE
+        holder.btnDeleteFromPlaylist?.visibility = View.GONE
         holder.btnExpandTrim?.visibility = View.VISIBLE
         holder.btnExpandVolume?.visibility = View.VISIBLE
         holder.seekBarContainer?.visibility = View.GONE
@@ -428,23 +448,15 @@ class TrackListAdapter(
     private fun bindPlaylistDetailControls(holder: TrackViewHolder, track: Track, position: Int) {}
 
     private fun bindMultiSelectControls(holder: TrackViewHolder, track: Track, position: Int) {
-        holder.trackCheckbox?.visibility = View.VISIBLE
-        holder.trackCheckbox?.isChecked = track.isSelected
-        holder.itemContainer?.isActivated = track.isSelected
-        holder.trackCheckbox?.setOnCheckedChangeListener { _, isChecked ->
-            track.isSelected = isChecked
-            holder.itemContainer?.isActivated = isChecked
-            onSelectionChanged?.invoke()
-        }
-        holder.itemView.setOnClickListener { holder.trackCheckbox?.toggle() }
+        // Handled in bindBaseTrackData
     }
 
     private fun bindStagingControls(holder: TrackViewHolder, track: Track, position: Int) {
         holder.trackControlsContainer?.visibility = View.GONE
-        holder.allTracksControlsContainer?.visibility = View.VISIBLE
+        holder.allTracksControlsContainer?.visibility = View.GONE // Hidden as requested by user
         holder.btnPlayNow?.visibility = View.GONE
         holder.btnAddToPlaylist?.visibility = View.GONE
-        holder.btnDeleteFromPlaylist?.visibility = View.VISIBLE
+        holder.btnDeleteFromPlaylist?.visibility = View.GONE
         holder.btnExpandTrim?.visibility = View.VISIBLE
         holder.btnExpandVolume?.visibility = View.VISIBLE
         holder.seekBarContainer?.visibility = View.GONE

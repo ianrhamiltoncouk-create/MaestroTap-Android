@@ -72,6 +72,14 @@ class SettingsDialog : DialogFragment() {
             FlicSecretMenuDialog().show(parentFragmentManager, "FlicSecretMenuDialog")
             dismiss()
         }
+
+        if (AppConfig.ENABLE_STAGE_MEDIA) {
+            binding.btnDownloadReceiver.visibility = View.VISIBLE
+            binding.btnDownloadReceiver.setOnClickListener {
+                val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(AppConfig.PC_RECEIVER_URL))
+                startActivity(intent)
+            }
+        }
     }
 
 

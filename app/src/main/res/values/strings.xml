@@ -33,8 +33,6 @@
     <string name="track_title">Track Title</string>
     <string name="expand_volume_control">Expand Volume Control</string>
     <string name="remove_from_playlist">Remove From Playlist</string>
-    <string name="now">Now</string>
-    <string name="queue">Queue</string>
     <string name="del"></string>
     <string name="trim_track_start_end">Trim Track (Start/End)</string>
     <string name="volume">Volume</string>
@@ -113,6 +111,9 @@
     <string name="pause">PAUSE</string>
 
     <!-- NEW STRINGS -->
+    <string name="now">Now</string>
+    <string name="queue">Queue</string>
+    <string name="playlist">Playlist</string>
     <string name="now_playing">Now Playing</string>
     <string name="all_tracks_count">All Tracks (%1$d)</string>
     <string name="add_tracks_staging">Add to</string>
@@ -130,4 +131,5 @@
     <string name="empty">Empty</string>
     <string name="reset_timer">Reset Timer</string>
     <string name="pro_feature_timer">Timer is a Pro feature.</string>
+    <string name="buy_pro_for_media_features">Upgrade to Pro to use the Media Remote features!</string>
 </resources>

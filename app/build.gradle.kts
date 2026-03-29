@@ -12,8 +12,8 @@ android {
         applicationId = "com.maestrotap.app" // Ensure this matches your package name
         minSdk = 26 // <-- Updated value to fix adaptive icon error
         targetSdk = 35 // Or your target SDK version
-        versionCode = 41
-        versionName = "1.0.34"
+        versionCode = 43
+        versionName = "1.0.36"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -43,13 +43,10 @@ android {
         compose = true
     }
 
-    bundle {
-        language {
-            enableSplit = false
-        }
-    }
-
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }

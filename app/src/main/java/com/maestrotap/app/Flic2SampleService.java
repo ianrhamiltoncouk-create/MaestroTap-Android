@@ -80,6 +80,13 @@ public class Flic2SampleService extends Service {
         return START_STICKY;
     }
 
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        super.onTaskRemoved(rootIntent);
+        Log.d("Flic2SampleService", "onTaskRemoved: Stopping service");
+        stopSelf();
+    }
+
     private final Flic2ButtonListener buttonListener = new Flic2ButtonListener() {
         @Override
         public void onButtonSingleOrDoubleClickOrHold(

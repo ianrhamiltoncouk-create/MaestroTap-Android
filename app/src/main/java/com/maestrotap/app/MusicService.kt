@@ -939,12 +939,12 @@ class MusicService : LifecycleService() {
                 if (withFade && fadeDurationMillis > 100) {
                     startFadeOut {
                         it.pause(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
-                        resetVolumeState()
+                        currentFadedVolume = -1f // Reset state for NEXT play, but do NOT set player volume here to avoid pops
                         if (shouldAutoQueue && !(currentRunThrough || isGlobalRunThroughEnabled) && playlistTrackIds.size > 1) nextInternal(false)
                     }
                 } else {
                     it.pause(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
-                    resetVolumeState()
+                    currentFadedVolume = -1f // Reset state for NEXT play, but do NOT set player volume here to avoid pops
                     if (shouldAutoQueue && !(currentRunThrough || isGlobalRunThroughEnabled) && playlistTrackIds.size > 1) nextInternal(false)
                 }
             }
@@ -988,7 +988,13 @@ class MusicService : LifecycleService() {
             val startVolForFadeOut = if (currentFadedVolume >= 0f) currentFadedVolume else currentVolume
             volumeAnimator = ValueAnimator.ofFloat(startVolForFadeOut, 0.0f).apply {
                 duration = fadeDurationMillis; interpolator = LinearInterpolator()
-                addUpdateListener { anim -> try { val v = anim.animatedValue as Float; it.setVolume(v, v) } catch (_: Exception) {} }
+                addUpdateListener { anim -> 
+                    try { 
+                        val v = anim.animatedValue as Float
+                        currentFadedVolume = v
+                        it.setVolume(v, v) 
+                    } catch (_: Exception) {} 
+                }
                 addListener(object : android.animation.AnimatorListenerAdapter() {
                     override fun onAnimationEnd(a: android.animation.Animator) { isFadingOut = false; onFadeComplete() }
                 })

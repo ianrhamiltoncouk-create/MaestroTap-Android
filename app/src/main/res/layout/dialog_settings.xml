@@ -22,6 +22,15 @@
             android:layout_marginTop="16dp"
             android:text="Flic Vol" />
 
+        <Button
+            android:id="@+id/btnDownloadReceiver"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Download PC Receiver"
+            android:backgroundTint="@color/purple_button"
+            android:visibility="gone" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

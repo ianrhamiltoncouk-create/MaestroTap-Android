@@ -315,20 +315,86 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
                 }
             }
             "IMAGE" -> {
-                activeImageUrl?.let {
-                    val bitmap = remember(it) {
-                        try {
-                            val inputStream = context.contentResolver.openInputStream(it)
-                            BitmapFactory.decodeStream(inputStream)?.asImageBitmap()
-                        } catch (e: Exception) { null }
-                    }
-                    bitmap?.let { b ->
-                        Image(
-                            bitmap = b,
-                            contentDescription = "Image Cue",
-                            modifier = Modifier.fillMaxSize().clickable { stretchMedia = !stretchMedia },
-                            contentScale = if (stretchMedia) ContentScale.FillBounds else ContentScale.Fit
-                        )
+                activeImageUrl?.let { uri ->
+                    val mimeType = context.contentResolver.getType(uri)
+                    
+                    if (mimeType?.contains("pdf") == true) {
+                        var pageIndex by remember(uri) { mutableStateOf(0) }
+                        val bitmap = remember(uri, pageIndex) {
+                            try {
+                                val fd = context.contentResolver.openFileDescriptor(uri, "r")
+                                if (fd != null) {
+                                    val renderer = android.graphics.pdf.PdfRenderer(fd)
+                                    val totalPages = renderer.pageCount
+                                    val actualIndex = pageIndex.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+                                    if (totalPages > 0) {
+                                        val page = renderer.openPage(actualIndex)
+                                        // Render at 2x resolution for better quality
+                                        val bmp = android.graphics.Bitmap.createBitmap(page.width * 2, page.height * 2, android.graphics.Bitmap.Config.ARGB_8888)
+                                        page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                        page.close()
+                                        renderer.close()
+                                        fd.close()
+                                        bmp.asImageBitmap() to totalPages
+                                    } else {
+                                        renderer.close()
+                                        fd.close()
+                                        null to 0
+                                    }
+                                } else null to 0
+                            } catch (e: Exception) { Log.e("PdfRenderer", "Error", e); null to 0 }
+                        }
+                        
+                        bitmap?.first?.let { b ->
+                            Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+                                Image(
+                                    bitmap = b,
+                                    contentDescription = "PDF Slide",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Fit
+                                )
+                                // Tap zones for previous/next page
+                                Row(modifier = Modifier.fillMaxSize()) {
+                                    Box(modifier = Modifier.weight(1f).fillMaxHeight().clickable { 
+                                        if (pageIndex > 0) pageIndex-- 
+                                    })
+                                    Box(modifier = Modifier.weight(1f).fillMaxHeight().clickable { 
+                                        if (pageIndex < (bitmap.second - 1)) pageIndex++ 
+                                    })
+                                }
+                            }
+                        }
+                    } else if (mimeType?.contains("powerpoint") == true || mimeType?.contains("presentation") == true) {
+                        // For actual PPT files, launch an external viewer app
+                        LaunchedEffect(uri) {
+                            try {
+                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                                intent.setDataAndType(uri, mimeType)
+                                intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                context.startActivity(intent)
+                            } catch (e: Exception) {
+                                android.widget.Toast.makeText(context, "No app found to open PowerPoint files. Please install PowerPoint or export as PDF.", android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                        Box(modifier = Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                            Text("External Presentation Opened...", color = Color.White)
+                        }
+                    } else {
+                        // Standard Image Rendering
+                        val bitmap = remember(uri) {
+                            try {
+                                val inputStream = context.contentResolver.openInputStream(uri)
+                                BitmapFactory.decodeStream(inputStream)?.asImageBitmap()
+                            } catch (e: Exception) { null }
+                        }
+                        bitmap?.let { b ->
+                            Image(
+                                bitmap = b,
+                                contentDescription = "Image Cue",
+                                modifier = Modifier.fillMaxSize().clickable { stretchMedia = !stretchMedia },
+                                contentScale = if (stretchMedia) ContentScale.FillBounds else ContentScale.Fit
+                            )
+                        }
                     }
                 }
             }
@@ -489,7 +555,7 @@ fun ProjectorSetupUI(
 @Composable
 fun MediaSlotItem(label: String, path: String?, onPick: (Uri?) -> Unit, isVideo: Boolean = false) {
     val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try {
                 context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -497,10 +563,16 @@ fun MediaSlotItem(label: String, path: String?, onPick: (Uri?) -> Unit, isVideo:
             onPick(uri)
         }
     }
-    
+
     Surface(
-        onClick = { launcher.launch(if (isVideo) "video/*" else "image/*") },
-        modifier = Modifier.fillMaxWidth(),
+        onClick = { 
+            if (isVideo) {
+                launcher.launch(arrayOf("video/*"))
+            } else {
+                // Use */* to bypass buggy file pickers that ignore multiple mime types
+                launcher.launch(arrayOf("*/*"))
+            }
+        },        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         color = Color(0xFF17161D),
         border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))

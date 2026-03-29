@@ -35,8 +35,6 @@
     <string name="track_title">Título de la pista</string>
     <string name="expand_volume_control">Expandir control de volumen</string>
     <string name="remove_from_playlist">Eliminar de lista</string>
-    <string name="now">Ahora</string>
-    <string name="queue">Cola</string>
     <string name="del"></string>
     <string name="trim_track_start_end">Recortar pista (Inicio/Fin)</string>
     <string name="volume">Volumen</string>
@@ -115,6 +113,9 @@
     <string name="pause">PAUSA</string>
 
     <!-- NEW STRINGS -->
+    <string name="now">Ahora</string>
+    <string name="queue">Cola</string>
+    <string name="playlist">Lista</string>
     <string name="now_playing">Reproduciendo</string>
     <string name="all_tracks_count">Todas las pistas (%1$d)</string>
     <string name="add_tracks_staging">Añadir a</string>
@@ -127,4 +128,7 @@
     <string name="delete_selection_toast">Se eliminaron %1$d pistas.</string>
     <string name="delete_selection_confirmation">"¿Seguro que quieres eliminar %1$d pistas? Esta acción es permanente."</string>
     <string name="empty">Vacío</string>
+    <string name="reset_timer">Reiniciar cronómetro</string>
+    <string name="pro_feature_timer">El cronómetro es una función Pro.</string>
+    <string name="buy_pro_for_media_features">¡Actualiza a Pro para usar las funciones de Control Remoto!</string>
 </resources>

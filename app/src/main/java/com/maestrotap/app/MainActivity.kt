@@ -225,7 +225,6 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     private var activeTab: TextView? = null
     private var viewingPlaylist: Playlist? = null
     private var isSwitchArmed = false
-    private var isMultiSelectMode = false
     private var isUserInteracting = false
     private var sessionTimeSeconds: Long = 0
     private var isSessionTimerRunning: Boolean = false
@@ -282,30 +281,29 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     // -----------------------
 
     override fun onTrackLongPressed(position: Int) {
-        if (activeTab == binding.tabTracks) {
-            toggleMultiSelectMode()
-        }
+        // Long press no longer needed as checkboxes are always visible
     }
 
-    private fun toggleMultiSelectMode() {
-        isMultiSelectMode = !isMultiSelectMode
-
-        if (isMultiSelectMode) {
-            trackListAdapter.setAdapterMode(AdapterMode.MULTI_SELECT)
-            binding.multiSelectActionsLayout.isVisible = true
-            updateMultiSelectHeader()
-        } else {
-            trackListAdapter.setAdapterMode(AdapterMode.ALL_TRACKS)
-            binding.multiSelectActionsLayout.isVisible = false
-            allSavedTracks.forEach { it.isSelected = false }
+    private fun clearSelection() {
+        if (::trackListAdapter.isInitialized) {
+            trackListAdapter.playlist.forEach { it.isSelected = false }
+            binding.selectAllCheckbox.isChecked = false
             trackListAdapter.notifyDataSetChanged()
-            updateHeaderText()
         }
+        updateMultiSelectHeader()
     }
 
     private fun updateMultiSelectHeader() {
-        val selectedCount = trackListAdapter.getSelectedTracks().size
-        binding.txtHeader.text = "$selectedCount selected (Tap to cancel)"
+        val selectedCount = if (::trackListAdapter.isInitialized) trackListAdapter.getSelectedTracks().size else 0
+        if (selectedCount > 0) {
+            binding.txtHeader.text = "$selectedCount selected (Tap to cancel)"
+            binding.btnNowSelected.isEnabled = selectedCount == 1
+            binding.btnNowSelected.alpha = if (selectedCount == 1) 1.0f else 0.5f
+        } else {
+            updateHeaderText()
+            binding.btnNowSelected.isEnabled = true
+            binding.btnNowSelected.alpha = 1.0f
+        }
     }
 
 
@@ -562,12 +560,23 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             playlistAdapter = PlaylistAdapter(allPlaylists, this)
 
             initializeActiveLists()
+            setupAlphabetScroller()
 
             binding.tabControls.setOnClickListener { view: View -> setActiveTab(view as TextView) }
             binding.tabTracks.setOnClickListener { view: View -> setActiveTab(view as TextView) }
             binding.varBtnAdd.setOnClickListener { view: View -> setActiveTab(view as TextView) }
             binding.tabPlaylists.setOnClickListener { view: View -> viewingPlaylist = null; setActiveTab(view as TextView) }
-            binding.tabMedia.setOnClickListener { view: View -> setActiveTab(view as TextView) }
+            binding.tabMedia.setOnClickListener { view: View -> 
+                if (!isProUser) {
+                    Toast.makeText(this, getString(R.string.buy_pro_for_media_features), Toast.LENGTH_SHORT).show()
+                    proVersionManager.launchPurchaseFlow(this)
+                } else {
+                    setActiveTab(view as TextView) 
+                }
+            }
+            if (!AppConfig.isMediaEnabled(this)) {
+                binding.tabMedia.visibility = View.GONE
+            }
             binding.txtHeader.setOnClickListener { handleHeaderClick() }
             binding.appTitle.setOnLongClickListener {
                 showPromoCodeDialog()
@@ -633,11 +642,47 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             binding.btnMoveStagingToAllTracks.setOnClickListener { moveStagingToAllTracks() }
             binding.btnLinkPlaylist.setOnClickListener { showLinkPlaylistDialog() }
 
+            binding.btnNowSelected.setOnClickListener {
+                val selectedTracks = trackListAdapter.getSelectedTracks()
+                if (selectedTracks.isNotEmpty()) {
+                    // Play the first selected track now, and add others to queue
+                    val first = selectedTracks[0]
+                    onPlayTrackNowClicked(first)
+                    if (selectedTracks.size > 1) {
+                        addTracksToSpecificActiveList(selectedTracks.drop(1), 0, currentTrackIndex + 1)
+                    }
+                    // Clear selection after action
+                    allSavedTracks.forEach { it.isSelected = false }
+                    trackListAdapter.notifyDataSetChanged()
+                    updateMultiSelectHeader()
+                } else if (activeTab == binding.tabPlaylists && viewingPlaylist != null) {
+                    onLoadPlaylistClicked(viewingPlaylist!!)
+                }
+            }
+
+            binding.selectAllCheckbox.setOnCheckedChangeListener { _, isChecked ->
+                val tracks = trackListAdapter.playlist
+                tracks.forEach { it.isSelected = isChecked }
+                trackListAdapter.notifyDataSetChanged()
+                updateMultiSelectHeader()
+            }
+
             binding.btnQueueSelected.setOnClickListener {
                 val selectedTracks = trackListAdapter.getSelectedTracks()
                 if (selectedTracks.isNotEmpty()) {
                     addTracksToSpecificActiveList(selectedTracks, 0, if (currentActiveListIndex == 0) currentTrackIndex else -1)
-                    toggleMultiSelectMode()
+                    clearSelection()
+                } else if (activeTab == binding.tabPlaylists && viewingPlaylist != null) {
+                    viewingPlaylist?.let { pl ->
+                        val tracksToQueue = pl.trackUris.mapNotNull { uri ->
+                            allSavedTracks.find { it.uri == uri }
+                        }
+                        if (tracksToQueue.isNotEmpty()) {
+                            addTracksToSpecificActiveList(tracksToQueue, 0, if (currentActiveListIndex == 0) currentTrackIndex else -1)
+                        } else {
+                            Toast.makeText(this, "Playlist is empty", Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 }
             }
 
@@ -653,48 +698,23 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 if (selectedTracks.isNotEmpty()) {
                     val count = selectedTracks.size
                     showDeleteSelectedConfirmationDialog(selectedTracks)
+                } else if (activeTab == binding.tabPlaylists && viewingPlaylist != null) {
+                    viewingPlaylist?.let { pl ->
+                        val pos = allPlaylists.indexOf(pl)
+                        if (pos != -1) {
+                            onDeletePlaylistClicked(pl, pos)
+                        }
+                    }
                 }
-            }
-
-            binding.btnDeleteAllTracks.setOnClickListener {
-                showDeleteAllTracksConfirmationDialog()
             }
 
             binding.btnSettings.setOnClickListener {
                 SettingsDialog().show(supportFragmentManager, "SettingsDialog")
             }
 
-                    binding.cameraComposeView.apply {
-                setViewCompositionStrategy(androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnLifecycleDestroyed(this@MainActivity))
-                setContent {
-                    var lastCueClickTime by remember { mutableStateOf(0L) }
-                    com.maestrotap.app.camera.IntegratedCameraUI(
-                    onAddCueTrack = { type, targetId, action ->
-                        val now = System.currentTimeMillis()
-                        if (now - lastCueClickTime < 500) return@IntegratedCameraUI // Debounce
-                        lastCueClickTime = now
-
-                        val cueUri = Uri.parse("maestrotap://$type/$action/$targetId")
-                        val cueTrack = Track(
-                            uri = cueUri,
-                            title = "[${type.uppercase()} ${if(targetId==0)"ALL" else targetId} ${action.uppercase()}] Media Cue",
-                            durationMs = 0L
-                        )
-                        
-                        // Add to master library so service can find it by ID
-                        allSavedTracks.add(cueTrack)
-                        saveTracks(allSavedTracks, sync = true)
-                        notifyServiceCacheRefresh()
-                        
-                        addTrackToSpecificActiveList(cueTrack, 0, if (currentActiveListIndex == 0) currentTrackIndex else -1)
-                    },
-                    onClose = {
-                        setActiveTab(binding.tabControls)
-                    }
-                )
+            if (AppConfig.isMediaEnabled(this)) {
+                setupCameraComposeView()
             }
-        }
-
 
             binding.seekBarFadeDuration.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) { if (fromUser) { fadeDurationSeconds = progress.toFloat() / 10.0f; binding.textViewFadeDuration.text = String.format(Locale.US, "%.1fs", fadeDurationSeconds) } }
@@ -824,14 +844,15 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
 
     private fun handleHeaderClick() {
-        if (isMultiSelectMode) {
-            toggleMultiSelectMode()
+        val selectedTracks = if (::trackListAdapter.isInitialized) trackListAdapter.getSelectedTracks() else emptyList()
+        if (selectedTracks.isNotEmpty()) {
+            clearSelection()
             return
         }
 
         if (activeTab == binding.tabPlaylists && viewingPlaylist != null) {
             viewingPlaylist = null
-            showPlaylistsView()
+            setActiveTab(binding.tabPlaylists)
         } else if (activeTab == binding.tabControls && currentActiveListIndex in activeLists.indices) {
             val currentListInfo = activeLists[currentActiveListIndex]
             currentListInfo.isMinimized = !currentListInfo.isMinimized
@@ -1509,28 +1530,71 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
     override fun onPlaylistSelected(playlist: Playlist) {
         viewingPlaylist = playlist
-        showPlaylistsView()
+        setActiveTab(binding.tabPlaylists)
     }
 
     // --- Tab Helper Functions ---
+    private fun setupAlphabetScroller() {
+        val letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#"
+        letters.forEach { char ->
+            val tv = TextView(this).apply {
+                text = char.toString()
+                textSize = 10f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.colorWhite))
+                gravity = android.view.Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, 
+                    0, 
+                    1f
+                )
+            }
+            binding.alphabetScroller.addView(tv)
+        }
+
+        binding.alphabetScroller.setOnTouchListener { v, event ->
+            val y = event.y
+            val height = v.height
+            if (height > 0) {
+                val index = ((y / height) * letters.length).toInt().coerceIn(0, letters.length - 1)
+                val letter = letters[index]
+                scrollToLetter(letter)
+            }
+            true
+        }
+    }
+
+    private fun scrollToLetter(letter: Char) {
+        if (activeTab != binding.tabTracks || !::trackListAdapter.isInitialized) return
+        val tracks = trackListAdapter.playlist
+        val index = if (letter == '#') {
+            tracks.indexOfFirst { it.title.isNotEmpty() && !it.title.first().isLetter() }
+        } else {
+            tracks.indexOfFirst { it.title.startsWith(letter, ignoreCase = true) }
+        }
+        if (index != -1) {
+            (binding.trackListRecyclerView.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(index, 0)
+        }
+    }
+
     private fun setActiveTab(activeTabView: TextView) {
-        if (isMultiSelectMode) {
-            toggleMultiSelectMode()
+        var finalActiveTabView = activeTabView
+        if (activeTabView == binding.tabMedia && !isProUser && !AppConfig.isMediaEnabled(this)) {
+            finalActiveTabView = binding.tabControls
         }
 
         listOf(binding.tabControls,binding.tabTracks, binding.varBtnAdd, binding.tabPlaylists, binding.tabMedia).forEach {
             it.setTextColor(ContextCompat.getColor(this, R.color.light_gray))
             it.setTypeface(null, android.graphics.Typeface.NORMAL)
         }
-        activeTabView.setTextColor(ContextCompat.getColor(this, R.color.colorWhite))
-        activeTabView.setTypeface(null, android.graphics.Typeface.BOLD)
-        activeTab = activeTabView
+        finalActiveTabView.setTextColor(ContextCompat.getColor(this, R.color.colorWhite))
+        finalActiveTabView.setTypeface(null, android.graphics.Typeface.BOLD)
+        activeTab = finalActiveTabView
 
-        val isControls = activeTabView == binding.tabControls
-        val isTracks = activeTabView ==binding.tabTracks
-        val isAdd = activeTabView == binding.varBtnAdd
-        val isPlaylists = activeTabView == binding.tabPlaylists
-        val isCamera = activeTabView == binding.tabMedia
+        val isControls = finalActiveTabView == binding.tabControls
+        val isTracks = finalActiveTabView ==binding.tabTracks
+        val isAdd = finalActiveTabView == binding.varBtnAdd
+        val isPlaylists = finalActiveTabView == binding.tabPlaylists
+        val isCamera = finalActiveTabView == binding.tabMedia
 
         if (!isControls && !isCamera) {
             setSwitchArmed(false)
@@ -1549,6 +1613,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
         binding.trackListRecyclerView.isVisible = isTracks || isAdd || (isPlaylists && viewingPlaylist != null) || (isControls && !controlsListMinimized)
         binding.minimizedListContainer.isVisible = isControls && (controlsListMinimized || (!controlsListMinimized && activeLists.size > 1))
+        binding.alphabetScroller.isVisible = isTracks
 
         // Show play controls if NOT minimized
         val showPlayControls = isControls && !controlsListMinimized
@@ -1566,7 +1631,16 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         binding.stagingActionsLayout.isVisible = isAdd
         binding.listContainer.isVisible = !isCamera
         binding.btnLinkPlaylist.isVisible = isControls && controlsListMinimized
-        binding.btnDeleteAllTracks.isVisible = false // Hide by default
+
+        // Selection UI management
+        val isSelectionTab = isTracks || (isPlaylists && viewingPlaylist != null)
+        binding.selectAllCheckbox.isVisible = isSelectionTab
+        binding.multiSelectActionsLayout.isVisible = isSelectionTab
+        if (isSelectionTab) {
+            // Ensure selectAllCheckbox is correctly synced
+            binding.selectAllCheckbox.isChecked = false 
+            updateMultiSelectHeader()
+        }
 
         if (isCamera) {
             binding.cameraComposeView.isVisible = true
@@ -1577,12 +1651,12 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 android.widget.RelativeLayout.LayoutParams.MATCH_PARENT
             )
         } else {
-            binding.cameraComposeView.isVisible = true
-            binding.cameraComposeView.alpha = 0.01f
+            // Keep VISIBLE so Compose doesn't pause LaunchedEffects, effectively making it a background task runner.
+            binding.cameraComposeView.isVisible = true 
+            binding.cameraComposeView.alpha = 0f
             binding.cameraComposeView.translationZ = -100f
             binding.cameraComposeView.layoutParams = android.widget.RelativeLayout.LayoutParams(
-                android.widget.RelativeLayout.LayoutParams.MATCH_PARENT,
-                android.widget.RelativeLayout.LayoutParams.MATCH_PARENT
+                1, 1
             )
         }
 
@@ -1861,7 +1935,6 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     private fun showAllTracksView() {
         Log.d("MainActivity", "Show All Tracks")
         setSwitchArmed(false)
-        binding.btnDeleteAllTracks.isVisible = true
 
         // Always create a new adapter for the All Tracks view to ensure it has the correct mode and data
         trackListAdapter = TrackListAdapter(allSavedTracks, -1, this, AdapterMode.ALL_TRACKS).apply {
@@ -2194,12 +2267,71 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                     proVersionManager.forceFreeMode = true // Enable developer override
                     proVersionManager.checkProStatus()
                     Toast.makeText(this, "Free version enabled for testing.", Toast.LENGTH_SHORT).show()
+                } else if (enteredCode == "STAGE_2026") {
+                    prefs.edit().putBoolean("runtime_media_enabled", true).apply()
+                    binding.tabMedia.visibility = View.VISIBLE
+                    setupCameraComposeView()
+                    // Tell service to start media tasks (listener, etc)
+                    startService(Intent(this, MusicService::class.java).apply {
+                        action = "com.maestrotap.app.action.REINIT_MEDIA"
+                    })
+                    Toast.makeText(this, "Media Features: FULLY ENABLED.", Toast.LENGTH_SHORT).show()
+                } else if (enteredCode == "STOPSTAGE") {
+                    prefs.edit().putBoolean("runtime_media_enabled", false).apply()
+                    binding.tabMedia.visibility = View.GONE
+                    if (activeTab == binding.tabMedia) {
+                        setActiveTab(binding.tabControls)
+                    }
+                    binding.cameraComposeView.setContent {} // Kills the compose tree
+                    com.maestrotap.app.camera.CameraStateStore.appMode = null
+                    com.maestrotap.app.camera.CameraStateStore.clearCommand()
+                    com.maestrotap.app.camera.CameraStateStore.isStreaming = false
+                    Toast.makeText(this, "Media Features: DISABLED & STOPPED.", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(this, getString(R.string.invalid_code), Toast.LENGTH_SHORT).show()
                 }
             }
             .setNegativeButton(getString(R.string.cancel), null)
             .show()
+    }
+
+    private fun setupCameraComposeView() {
+        binding.cameraComposeView.apply {
+            setViewCompositionStrategy(androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnLifecycleDestroyed(this@MainActivity))
+            setContent {
+                var lastCueClickTime by remember { mutableStateOf(0L) }
+                com.maestrotap.app.camera.IntegratedCameraUI(
+                    onAddCueTrack = { type, targetId, action ->
+                        if (!isProUser) {
+                            Toast.makeText(this@MainActivity, getString(R.string.buy_pro_for_media_features), Toast.LENGTH_SHORT).show()
+                            proVersionManager.launchPurchaseFlow(this@MainActivity)
+                            return@IntegratedCameraUI
+                        }
+                        
+                        val now = System.currentTimeMillis()
+                        if (now - lastCueClickTime < 500) return@IntegratedCameraUI // Debounce
+                        lastCueClickTime = now
+
+                        val cueUri = Uri.parse("maestrotap://$type/$action/$targetId")
+                        val cueTrack = Track(
+                            uri = cueUri,
+                            title = "[${type.uppercase()} ${if(targetId==0)"ALL" else targetId} ${action.uppercase()}] Media Cue",
+                            durationMs = 0L
+                        )
+                        
+                        // Add to master library so service can find it by ID
+                        allSavedTracks.add(cueTrack)
+                        saveTracks(allSavedTracks, sync = true)
+                        notifyServiceCacheRefresh()
+                        
+                        addTrackToSpecificActiveList(cueTrack, 0, if (currentActiveListIndex == 0) currentTrackIndex else -1)
+                    },
+                    onClose = {
+                        setActiveTab(binding.tabControls)
+                    }
+                )
+            }
+        }
     }
 
     // --- THIS IS THE FIXED FUNCTION ---
@@ -2300,7 +2432,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                     selectedPlaylist.trackUris.addAll(urisToAdd)
                     savePlaylists(allPlaylists)
                     Toast.makeText(this, getString(R.string.added_tracks_to, urisToAdd.size, selectedPlaylist.name), Toast.LENGTH_SHORT).show()
-                    toggleMultiSelectMode()
+                    clearSelection()
                 }
                 dialog.dismiss()
             }
@@ -2310,16 +2442,44 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
     private fun showDeleteSelectedConfirmationDialog(selectedTracks: List<Track>) {
         val count = selectedTracks.size
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.delete_track)) // Re-using for now, will create a specific one if needed
-            .setMessage(getString(R.string.delete_selection_confirmation, count))
-            .setPositiveButton(getString(R.string.delete)) { _, _ ->
-                selectedTracks.forEach { deleteTrackFromApp(it, -1) }
-                toggleMultiSelectMode()
-                Toast.makeText(this, getString(R.string.delete_selection_toast, count), Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton(getString(R.string.cancel), null)
-            .show()
+        
+        if (activeTab == binding.tabPlaylists && viewingPlaylist != null) {
+            val pl = viewingPlaylist!!
+            AlertDialog.Builder(this)
+                .setTitle(getString(R.string.remove_from_playlist))
+                .setMessage(getString(R.string.delete_selection_confirmation, count))
+                .setPositiveButton(getString(R.string.remove_from_playlist)) { _, _ ->
+                    val urisToRemove = selectedTracks.map { it.uri }.toSet()
+                    pl.trackUris.removeAll(urisToRemove)
+                    savePlaylists(allPlaylists)
+                    
+                    val iterator = trackListAdapter.playlist.iterator()
+                    while (iterator.hasNext()) {
+                        val track = iterator.next()
+                        if (urisToRemove.contains(track.uri)) {
+                            iterator.remove()
+                        }
+                    }
+                    trackListAdapter.notifyDataSetChanged()
+                    clearSelection()
+                    Toast.makeText(this, getString(R.string.delete_selection_toast, count), Toast.LENGTH_SHORT).show()
+                    updateHeaderText()
+                    binding.txtStatus.text = "(${pl.trackUris.size} tracks)"
+                }
+                .setNegativeButton(getString(R.string.cancel), null)
+                .show()
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle(getString(R.string.delete_track)) // Re-using for now, will create a specific one if needed
+                .setMessage(getString(R.string.delete_selection_confirmation, count))
+                .setPositiveButton(getString(R.string.delete)) { _, _ ->
+                    selectedTracks.forEach { deleteTrackFromApp(it, -1) }
+                    clearSelection()
+                    Toast.makeText(this, getString(R.string.delete_selection_toast, count), Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton(getString(R.string.cancel), null)
+                .show()
+        }
     }
 
     private fun showDeleteAllTracksConfirmationDialog() {
