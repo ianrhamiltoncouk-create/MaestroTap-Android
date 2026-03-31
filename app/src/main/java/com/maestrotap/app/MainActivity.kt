@@ -2081,10 +2081,10 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         var didUpdateDurations = false
         val retriever = MediaMetadataRetriever()
         allSavedTracks.forEach {
-            if (it.durationMs <= 0L) {
+            if (it.durationMs <= 0L && it.uri.scheme != "maestrotap") {
                 try {
                     retriever.setDataSource(this@MainActivity, it.uri)
-                    val durationStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    val durationStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION) 
                     it.durationMs = durationStr?.toLongOrNull() ?: 0L
                     if (it.durationMs > 0) didUpdateDurations = true
                     else Log.w("MainActivity", "Duration still 0 for ${it.uri}")
@@ -2095,7 +2095,6 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             }
         }
         try { retriever.release() } catch (e: Exception) { Log.e("MainActivity", "Error releasing retriever", e) }
-
         if (didUpdateDurations) {
             Log.d("MainActivity", "Updated durations for saved tracks, resaving...")
             saveTracks(allSavedTracks)

@@ -545,16 +545,6 @@ class MusicService : LifecycleService() {
                         if (!isPrepared) { stopInternal(false); prepareIfNeeded() }
                     } else { currentIndex = -1; stopInternal() }
                     updateCurrentIndexInPrefs()
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-                        } else {
-                            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                        }
-                        startForeground(NOTIF_ID, buildNotification(), type)
-                    } else {
-                        startForeground(NOTIF_ID, buildNotification())
-                    }
                     updatePlaybackState(if (playlistTrackIds.isEmpty()) PlaybackStateCompat.STATE_STOPPED else PlaybackStateCompat.STATE_PAUSED)
                 }
             }
@@ -590,16 +580,6 @@ class MusicService : LifecycleService() {
                         if (intent.hasExtra(EXTRA_PAIRED_SFX_URI)) currentPairedSfxUri = intent.getStringExtra(EXTRA_PAIRED_SFX_URI)
                         hasFiredSfxForCurrentTrack = false
                         prepareIfNeeded(); updateCurrentIndexInPrefs()
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-                            } else {
-                                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                            }
-                            startForeground(NOTIF_ID, buildNotification(), type)
-                        } else {
-                            startForeground(NOTIF_ID, buildNotification())
-                        }
                         updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
                     }
                 }
@@ -904,6 +884,9 @@ class MusicService : LifecycleService() {
     private fun playInternal(withFade: Boolean) {
         if (!prepareIfNeeded() || !requestFocus()) return
         
+        volumeAnimator?.cancel()
+        isFadingOut = false
+
         val uri = currentTrackUri
         if (uri?.scheme == "maestrotap") {
             // Execute the cue immediately
@@ -924,7 +907,6 @@ class MusicService : LifecycleService() {
             }
             it.start()
             updatePlaybackState(PlaybackStateCompat.STATE_PLAYING)
-            startForeground(NOTIF_ID, buildNotification())
             scheduleEndTrimCheck()
             positionUpdateHandler.removeCallbacks(positionUpdater); positionUpdateHandler.post(positionUpdater)
         }
@@ -938,12 +920,25 @@ class MusicService : LifecycleService() {
             if (it.isPlaying) {
                 if (withFade && fadeDurationMillis > 100) {
                     startFadeOut {
-                        it.pause(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+                        // Guard the pause call just in case the player stopped/reset while the animation was running or being cancelled
+                        try {
+                            if (it.isPlaying) {
+                                it.pause()
+                            }
+                        } catch (_: IllegalStateException) {} 
+                        
+                        updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
                         currentFadedVolume = -1f // Reset state for NEXT play, but do NOT set player volume here to avoid pops
                         if (shouldAutoQueue && !(currentRunThrough || isGlobalRunThroughEnabled) && playlistTrackIds.size > 1) nextInternal(false)
                     }
                 } else {
-                    it.pause(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+                    try {
+                        if (it.isPlaying) {
+                            it.pause()
+                        }
+                    } catch (_: IllegalStateException) {}
+                    
+                    updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
                     currentFadedVolume = -1f // Reset state for NEXT play, but do NOT set player volume here to avoid pops
                     if (shouldAutoQueue && !(currentRunThrough || isGlobalRunThroughEnabled) && playlistTrackIds.size > 1) nextInternal(false)
                 }
@@ -1092,37 +1087,35 @@ class MusicService : LifecycleService() {
         
         // Ensure notification is up to date and service stays in foreground if not stopped
         if (state != PlaybackStateCompat.STATE_STOPPED && state != PlaybackStateCompat.STATE_NONE) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-                } else {
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                }
-                startForeground(NOTIF_ID, buildNotification(), type)
-            } else {
-                startForeground(NOTIF_ID, buildNotification())
-            }
+            updateForegroundType(streamState == StreamState.STREAMING)
         }
     }
 
     private fun updateForegroundType(isCameraActive: Boolean) {
+        val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val hasCameraPerm = ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
             
-            val type = if (isCameraActive && hasCameraPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-            } else {
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            // Only request CAMERA type if camera is actually streaming AND we have the permission.
+            // This prevents SecurityException on startup when targetSdk is 34/35.
+            var type = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            if (isCameraActive && hasCameraPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                type = type or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             }
+
             try {
-                startForeground(NOTIF_ID, buildNotification(), type)
+                startForeground(NOTIF_ID, notification, type)
+                Log.d(TAG, "Foreground service started with type: $type (cameraActive=$isCameraActive, hasPerm=$hasCameraPerm)")
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to update foreground type", e)
-                // Fallback
-                startForeground(NOTIF_ID, buildNotification(), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                Log.e(TAG, "Failed to start foreground with type $type, falling back to mediaPlayback", e)
+                try {
+                    startForeground(NOTIF_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                } catch (e2: Exception) {
+                    Log.e(TAG, "Total failure to start foreground service", e2)
+                }
             }
         } else {
-            startForeground(NOTIF_ID, buildNotification())
+            startForeground(NOTIF_ID, notification)
         }
     }
 

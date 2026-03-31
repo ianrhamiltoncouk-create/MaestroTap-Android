@@ -14,7 +14,7 @@ object AppConfig {
 
     const val ENABLE_STAGE_MEDIA = true
 
-    const val PC_RECEIVER_URL = "https://github.com/ianrhamiltoncouk-create/selfie-cards/releases"
+    const val PC_RECEIVER_URL = "https://github.com/ianrhamiltoncouk-create/StageCastLive/tree/remote-control"
 
     /**
      * Checks if media features should be active.
