@@ -73,6 +73,7 @@ class TrackListAdapter(
         val cueControlsContainer: LinearLayout? = view.findViewById(R.id.cueControlsContainer)
         val btnCueActionToggle: ImageButton? = view.findViewById(R.id.btnCueActionToggle)
         val btnCueTarget: Button? = view.findViewById(R.id.btnCueTarget)
+        val btnLinkNext: ImageButton? = view.findViewById(R.id.btnLinkNext)
         val btnExpandTrim: ImageButton? = view.findViewById(R.id.btnExpandTrim)
         val trimControlsLayout: LinearLayout? = view.findViewById(R.id.trimControlsLayout)
         val rangeSlider: RangeSlider? = view.findViewById(R.id.rangeSliderTrim)
@@ -243,6 +244,19 @@ class TrackListAdapter(
             
             holder.btnCueTarget?.text = if (target == "0") "ALL" else target
 
+            // Link Next Logic
+            holder.btnLinkNext?.visibility = View.VISIBLE
+            val purpleColor = ContextCompat.getColor(context, R.color.purple_button)
+            val grayColor = ContextCompat.getColor(context, R.color.light_gray)
+            holder.btnLinkNext?.colorFilter = PorterDuffColorFilter(if (track.linkNext) purpleColor else grayColor, PorterDuff.Mode.SRC_IN)
+            holder.btnLinkNext?.setOnClickListener {
+                val currentPos = holder.bindingAdapterPosition
+                if (currentPos == RecyclerView.NO_POSITION) return@setOnClickListener
+                track.linkNext = !track.linkNext
+                notifyItemChanged(currentPos, "STATE_UPDATE")
+                listener.onTrackUpdated(currentPos, track)
+            }
+
             // Target selector remains functional if needed, but the main toggle is static
             holder.btnCueTarget?.setOnClickListener { v ->
                 val currentPos = holder.bindingAdapterPosition
@@ -284,6 +298,7 @@ class TrackListAdapter(
             holder.btnLinkSfx?.visibility = View.VISIBLE
             holder.btnLoop?.visibility = View.VISIBLE
             holder.btnRunThrough?.visibility = View.VISIBLE
+            holder.btnLinkNext?.visibility = View.GONE
             
             holder.titleTextView?.setTextColor(if (isCurrent) whiteColor else defaultTextColor)
             holder.durationTextView?.setTextColor(if (isCurrent) whiteColor else grayColor)

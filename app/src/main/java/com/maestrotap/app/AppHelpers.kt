@@ -24,6 +24,7 @@ data class Track(
     var pairedSfxName: String? = null,
     var cameraCommand: Int = 0, // 0: None, 1: ON, 2: OFF
     var cameraTargetId: Int = 0, // 0: Broadcast, 1-N: Specific Camera
+    var linkNext: Boolean = false, // Link to trigger the next track simultaneously
     val id: String = java.util.UUID.randomUUID().toString()
 ) {
     fun toJson(): JSONObject {
@@ -42,6 +43,7 @@ data class Track(
             putOpt("pairedSfxName", pairedSfxName)
             put("cameraCommand", cameraCommand)
             put("cameraTargetId", cameraTargetId)
+            put("linkNext", linkNext)
         }
     }
 
@@ -64,6 +66,7 @@ data class Track(
                     pairedSfxName = if (json.has("pairedSfxName")) json.getString("pairedSfxName") else null,
                     cameraCommand = json.optInt("cameraCommand", 0),
                     cameraTargetId = json.optInt("cameraTargetId", 0),
+                    linkNext = json.optBoolean("linkNext", false),
                     id = json.optString("id", java.util.UUID.randomUUID().toString())
                 )
             } catch (e: Exception) {

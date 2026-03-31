@@ -893,7 +893,10 @@ class MusicService : LifecycleService() {
             executeMediaCue(uri)
             
             // Auto advance or pause
-            if (currentRunThrough || isGlobalRunThroughEnabled) {
+            if (currentLinkNext) {
+                // If linkNext is enabled, ALWAYS advance and play the next track immediately.
+                nextInternal(true)
+            } else if (currentRunThrough || isGlobalRunThroughEnabled) {
                 nextInternal(true)
             } else {
                 nextInternal(false)
@@ -1024,6 +1027,8 @@ class MusicService : LifecycleService() {
         }
     }
 
+    private var currentLinkNext = false
+
     private fun loadPropertiesForCurrentIndex() {
         if (currentIndex in playlistTrackIds.indices) {
             val trackId = playlistTrackIds[currentIndex]
@@ -1033,6 +1038,7 @@ class MusicService : LifecycleService() {
                 currentTrackUri = trackData.uri; currentTrackTitle = trackData.title; currentStartMs = trackData.startMs
                 currentEndMs = trackData.endMs; currentIsLooping = trackData.isLooping; currentRunThrough = trackData.runThrough
                 currentPauseAndHold = trackData.pauseAndHold; currentVolume = trackData.volume; currentPairedSfxUri = trackData.pairedSfxUri
+                currentLinkNext = trackData.linkNext
                 hasFiredSfxForCurrentTrack = false
             } else {
                 Log.w(TAG, "loadPropertiesForCurrentIndex: No data found for track $trackId. Resetting state.")
@@ -1040,6 +1046,7 @@ class MusicService : LifecycleService() {
                 currentTrackTitle = "Missing Track"
                 currentStartMs = 0L
                 currentEndMs = null
+                currentLinkNext = false
                 isPrepared = false
             }
         }
