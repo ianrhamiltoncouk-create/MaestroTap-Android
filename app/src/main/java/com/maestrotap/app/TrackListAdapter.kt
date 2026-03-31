@@ -64,6 +64,7 @@ class TrackListAdapter(
     private val TAG = "TrackListAdapter"
     private var expandedTrimPosition = -1
     private var expandedVolumePosition = -1
+    private var expandedCueSettingsPosition = -1
     var onSelectionChanged: (() -> Unit)? = null
 
     class TrackViewHolder(view: View) : RecyclerView.ViewHolder(view) {
@@ -74,6 +75,10 @@ class TrackListAdapter(
         val btnCueActionToggle: ImageButton? = view.findViewById(R.id.btnCueActionToggle)
         val btnCueTarget: Button? = view.findViewById(R.id.btnCueTarget)
         val btnLinkNext: ImageButton? = view.findViewById(R.id.btnLinkNext)
+        val btnExpandCueSettings: ImageButton? = view.findViewById(R.id.btnExpandCueSettings)
+        val cueSettingsLayout: LinearLayout? = view.findViewById(R.id.cueSettingsLayout)
+        val textCueDelayLabel: TextView? = view.findViewById(R.id.textCueDelayLabel)
+        val seekBarCueDelay: SeekBar? = view.findViewById(R.id.seekBarCueDelay)
         val btnExpandTrim: ImageButton? = view.findViewById(R.id.btnExpandTrim)
         val trimControlsLayout: LinearLayout? = view.findViewById(R.id.trimControlsLayout)
         val rangeSlider: RangeSlider? = view.findViewById(R.id.rangeSliderTrim)
@@ -112,6 +117,7 @@ class TrackListAdapter(
         bindBaseTrackData(holder, track, context, isCurrent, position)
         bindTrimControls(holder, track)
         bindVolumeControls(holder, track)
+        bindCueSettings(holder, track)
 
         when (mode) {
             AdapterMode.NOW_PLAYING -> bindNowPlayingControls(holder, track, position, isCurrent)
@@ -546,6 +552,45 @@ class TrackListAdapter(
             if (pos != RecyclerView.NO_POSITION) {
                 val prev = expandedTrimPosition
                 expandedTrimPosition = if (prev == pos) -1 else pos
+                if (prev != -1) notifyItemChanged(prev)
+                notifyItemChanged(pos)
+            }
+        }
+    }
+
+    private fun bindCueSettings(holder: TrackViewHolder, track: Track) {
+        val isCue = track.uri.scheme == "maestrotap"
+        val isExpanded = expandedCueSettingsPosition == holder.bindingAdapterPosition
+        
+        holder.btnExpandCueSettings?.visibility = if (isCue) View.VISIBLE else View.GONE
+        holder.cueSettingsLayout?.visibility = if (isCue && isExpanded) View.VISIBLE else View.GONE
+        holder.btnExpandCueSettings?.rotation = if (isExpanded) 180f else 0f
+
+        if (isCue && isExpanded) {
+            val delayS = track.linkDelayMs / 1000f
+            holder.textCueDelayLabel?.text = "Audio Delay: ${String.format("%.1f", delayS)}s"
+            holder.seekBarCueDelay?.progress = (track.linkDelayMs / 100).toInt() // 0-50 steps of 0.1s
+            
+            holder.seekBarCueDelay?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, prg: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        val newDelay = prg * 100L
+                        track.linkDelayMs = newDelay
+                        holder.textCueDelayLabel?.text = "Audio Delay: ${String.format("%.1f", newDelay / 1000f)}s"
+                    }
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    listener.onTrackUpdated(holder.bindingAdapterPosition, track)
+                }
+            })
+        }
+
+        holder.btnExpandCueSettings?.setOnClickListener {
+            val pos = holder.bindingAdapterPosition
+            if (pos != RecyclerView.NO_POSITION) {
+                val prev = expandedCueSettingsPosition
+                expandedCueSettingsPosition = if (prev == pos) -1 else pos
                 if (prev != -1) notifyItemChanged(prev)
                 notifyItemChanged(pos)
             }

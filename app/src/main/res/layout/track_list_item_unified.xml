@@ -90,6 +90,16 @@
                 android:layout_marginStart="2dp"
                 android:contentDescription="Link to next track" />
 
+            <ImageButton
+                android:id="@+id/btnExpandCueSettings"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginStart="4dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Expand Cue Settings"
+                android:src="@android:drawable/arrow_down_float"
+                app:tint="@color/purple_text" />
+
         </LinearLayout>
 
         <TextView
@@ -256,6 +266,35 @@
             app:layout_constraintEnd_toStartOf="@+id/controlsSwitcher"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@+id/trackDuration">
+
+            <LinearLayout
+                android:id="@+id/cueSettingsLayout"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone"
+                android:paddingBottom="8dp">
+
+                <TextView
+                    android:id="@+id/textCueDelayLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Audio Delay: 0.0s"
+                    android:textColor="@color/colorWhite"
+                    android:textSize="12sp"
+                    android:layout_marginBottom="4dp" />
+
+                <SeekBar
+                    android:id="@+id/seekBarCueDelay"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:max="50"
+                    android:progress="0"
+                    android:thumbTint="@color/purple_button"
+                    android:progressTint="@color/purple_button"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp" />
+            </LinearLayout>
 
             <FrameLayout
                 android:id="@+id/seekBarContainer"

@@ -894,8 +894,14 @@ class MusicService : LifecycleService() {
             
             // Auto advance or pause
             if (currentLinkNext) {
-                // If linkNext is enabled, ALWAYS advance and play the next track immediately.
-                nextInternal(true)
+                // If linkNext is enabled, advance and play the next track.
+                // Apply linkDelayMs if set.
+                if (currentLinkDelayMs > 0) {
+                    Log.d(TAG, "Delaying linked track by ${currentLinkDelayMs}ms")
+                    handler.postDelayed({ nextInternal(true) }, currentLinkDelayMs)
+                } else {
+                    nextInternal(true)
+                }
             } else if (currentRunThrough || isGlobalRunThroughEnabled) {
                 nextInternal(true)
             } else {
@@ -1028,6 +1034,7 @@ class MusicService : LifecycleService() {
     }
 
     private var currentLinkNext = false
+    private var currentLinkDelayMs = 0L
 
     private fun loadPropertiesForCurrentIndex() {
         if (currentIndex in playlistTrackIds.indices) {
@@ -1039,6 +1046,7 @@ class MusicService : LifecycleService() {
                 currentEndMs = trackData.endMs; currentIsLooping = trackData.isLooping; currentRunThrough = trackData.runThrough
                 currentPauseAndHold = trackData.pauseAndHold; currentVolume = trackData.volume; currentPairedSfxUri = trackData.pairedSfxUri
                 currentLinkNext = trackData.linkNext
+                currentLinkDelayMs = trackData.linkDelayMs
                 hasFiredSfxForCurrentTrack = false
             } else {
                 Log.w(TAG, "loadPropertiesForCurrentIndex: No data found for track $trackId. Resetting state.")
@@ -1047,6 +1055,7 @@ class MusicService : LifecycleService() {
                 currentStartMs = 0L
                 currentEndMs = null
                 currentLinkNext = false
+                currentLinkDelayMs = 0L
                 isPrepared = false
             }
         }
