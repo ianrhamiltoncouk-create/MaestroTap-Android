@@ -273,28 +273,38 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
             }
 
             // 4. TCP MJPEG Stream Listener (8888)
-            try {
-                ServerSocket().use { serverSocket ->
-                    serverSocket.reuseAddress = true
-                    serverSocket.bind(InetSocketAddress("0.0.0.0", 8888))
-                    Log.d("ReceiverScreen", "MJPEG Server listening on 8888")
-                    
-                    while (isActive) {
-                        val socket = serverSocket.accept()
-                        isConnected = true
-                        activeImageType = "STREAM"
+            launch {
+                try {
+                    ServerSocket().use { serverSocket ->
+                        serverSocket.reuseAddress = true
+                        serverSocket.bind(InetSocketAddress("0.0.0.0", 8888))
+                        Log.d("ReceiverScreen", "MJPEG Server listening on 8888")
                         
-                        handleConnection(socket) { bmp ->
-                            currentStreamImage = bmp.asImageBitmap()
+                        while (isActive) {
+                            val socket = serverSocket.accept()
+                            scope.launch(Dispatchers.IO) {
+                                isConnected = true
+                                activeImageType = "STREAM"
+                                Log.d("ReceiverScreen", "MJPEG Stream Connected from ${socket.inetAddress.hostAddress}")
+                                
+                                try {
+                                    handleConnection(socket) { bmp ->
+                                        currentStreamImage = bmp.asImageBitmap()
+                                    }
+                                } finally {
+                                    Log.d("ReceiverScreen", "MJPEG Stream Disconnected")
+                                    // Only clear if this was the last active connection or handle appropriately
+                                    // For simplicity in a 1-to-1 projector model:
+                                    isConnected = false
+                                    if (activeImageType == "STREAM") activeImageType = null
+                                    currentStreamImage = null
+                                }
+                            }
                         }
-                        
-                        isConnected = false
-                        if (activeImageType == "STREAM") activeImageType = null
-                        currentStreamImage = null
                     }
+                } catch (e: Exception) {
+                    Log.e("ReceiverScreen", "MJPEG Server Error", e)
                 }
-            } catch (e: Exception) {
-                Log.e("ReceiverScreen", "MJPEG Server Error", e)
             }
         }
     }

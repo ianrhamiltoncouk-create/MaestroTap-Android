@@ -1,10 +1,9 @@
 package com.maestrotap.app.camera
 
-import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 
 // Global state to persist camera settings across tab switches
@@ -41,6 +40,7 @@ object CameraStateStore {
         manualRotation = prefs.getInt("camera_manual_rotation", 0)
     }
 }
+
 @Composable
 fun IntegratedCameraUI(
     onAddCueTrack: (String, Int, String) -> Unit,
@@ -48,8 +48,15 @@ fun IntegratedCameraUI(
 ) {
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            // Re-use the existing AppContent but with added functionality
-            AppContent(onAddCueTrack = onAddCueTrack, onBack = onClose)
+            // Apply safe drawing padding to ensure icons aren't hidden by camera cutouts or system bars
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+            ) {
+                // Re-use the existing AppContent but with added functionality
+                AppContent(onAddCueTrack = onAddCueTrack, onBack = onClose)
+            }
         }
     }
 }

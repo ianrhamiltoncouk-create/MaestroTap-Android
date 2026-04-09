@@ -2256,9 +2256,26 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             .setView(container)
             .setPositiveButton(getString(R.string.submit)) { _, _ ->
                 val enteredCode = input.text.toString().trim()
+                
+                // 1. Try 3-Month Hardware-Linked Promo
+                val promoStatus = proVersionManager.validatePromoCode(enteredCode)
+                
+                when (promoStatus) {
+                    "SUCCESS" -> {
+                        Toast.makeText(this, "3-Month Pro Promo Activated!", Toast.LENGTH_SHORT).show()
+                        return@setPositiveButton
+                    }
+                    "ALREADY_USED" -> {
+                        Toast.makeText(this, "This device has already used a 3-month promo.", Toast.LENGTH_LONG).show()
+                        return@setPositiveButton
+                    }
+                    // If "INVALID", fall through to check permanent codes
+                }
+
+                // 2. Check Permanent Codes
                 if (enteredCode == "MAESTRO_PRO_2025") {
                     prefs.edit().putBoolean("is_pro_promo", true).apply()
-                    proVersionManager.forceFreeMode = false // Disable developer override
+                    proVersionManager.forceFreeMode = false 
                     proVersionManager.checkProStatus()
                     Toast.makeText(this, getString(R.string.pro_version_unlocked), Toast.LENGTH_SHORT).show()
                 } else if (enteredCode == "FREE") {

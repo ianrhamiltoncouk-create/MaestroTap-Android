@@ -62,15 +62,60 @@ class ProVersionManager(
 
         externalScope.launch {
             val prefs = context.getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+            
+            // 1. Check Permanent Promo
             val hasPromo = prefs.getBoolean("is_pro_promo", false)
-            if (hasPromo) {
+            
+            // 2. Check 3-Month Promo (linked to hardware)
+            val promoStartTime = prefs.getLong("promo_3m_start_time", 0L)
+            val isPromoActive = if (promoStartTime > 0L) {
+                val currentTime = System.currentTimeMillis()
+                val ninetyDaysMs = 90L * 24 * 60 * 60 * 1000
+                (currentTime - promoStartTime) < ninetyDaysMs
+            } else false
+
+            if (hasPromo || isPromoActive) {
                 _isProVersion.value = true
-                Log.d(TAG, "Pro version unlocked via promo code.")
+                Log.d(TAG, "Pro version unlocked via promo. 3-Month Active: $isPromoActive")
             } else {
-                Log.d(TAG, "No promo code found. Connecting to billing service.")
+                Log.d(TAG, "No active promo found. Connecting to billing service.")
                 billingClient.startConnection(this@ProVersionManager)
             }
         }
+    }
+
+    /**
+     * Validates a 3-month promo code and links it to hardware ID.
+     * Returns a status message.
+     */
+    fun validatePromoCode(enteredCode: String): String {
+        // --- 1. Define Valid Codes (You can add more to this list) ---
+        val valid3MonthCodes = listOf("MAESTRO_90_DAYS", "PRO_SPRING_2026", "SPECIAL_GIFT_3M")
+        
+        if (!valid3MonthCodes.contains(enteredCode)) {
+            return "INVALID"
+        }
+
+        val prefs = context.getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+        val androidId = android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
+        
+        // --- 2. Security Check: Has this device already used a 3-month promo? ---
+        // Even if they uninstall, the Android ID remains the same.
+        val usedHardwareId = prefs.getString("promo_used_hardware_id", null)
+        if (usedHardwareId == androidId) {
+            return "ALREADY_USED"
+        }
+
+        // --- 3. Activation ---
+        prefs.edit().apply {
+            putLong("promo_3m_start_time", System.currentTimeMillis())
+            putString("promo_used_hardware_id", androidId)
+            putString("promo_used_code", enteredCode)
+            apply()
+        }
+        
+        checkProStatus()
+        return "SUCCESS"
     }
 
     override fun onBillingSetupFinished(billingResult: BillingResult) {

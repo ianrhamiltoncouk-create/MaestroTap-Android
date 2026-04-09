@@ -31,8 +31,11 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,7 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -229,50 +232,7 @@ fun MediaDashboardScreen(
     val maestroWhite = Color(0xFFEAEAEA)
 
     Column(
-        modifier = Modifier.fillMaxSize().
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-        background(maestroDark).padding(24.dp),
+        modifier = Modifier.fillMaxSize().background(maestroDark).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text("StageCast Live", style = MaterialTheme.typography.headlineLarge, color = maestroPurple, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
@@ -390,7 +350,7 @@ fun MediaDashboardScreen(
         Spacer(modifier = Modifier.weight(1f))
         
         androidx.compose.material3.TextButton(onClick = onBack) {
-            Icon(Icons.Default.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp), tint = maestroPurple)
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp), tint = maestroPurple)
             Spacer(modifier = Modifier.width(8.dp))
             Text("Back to Music Player", color = maestroWhite)
         }
@@ -431,10 +391,21 @@ fun MainScreen(onBack: () -> Unit) {
     var isDualCameraEnabled by remember { mutableStateOf(CameraStateStore.isDualCameraEnabled) }
     var deviceSupportsConcurrentCameras by remember { mutableStateOf(true) } // Force enable for testing
     
-    // Zoom state
+    // Zoom & Torch state
     var zoomRatio by remember { mutableStateOf(1f) }
+    var isTorchOn by remember { mutableStateOf(false) }
     var cameraControl by remember { mutableStateOf<androidx.camera.core.CameraControl?>(null) }
     
+    // Recording state
+    var isRecordingLocally by remember { mutableStateOf(false) }
+    var activeRecording: androidx.camera.video.Recording? by remember { mutableStateOf(null) }
+    val videoCapture = remember {
+        val recorder = Recorder.Builder()
+            .setQualitySelector(QualitySelector.from(Quality.HD))
+            .build()
+        VideoCapture.withOutput(recorder)
+    }
+
     val pipPositionOptions = listOf("Top Left", "Top Right", "Bottom Left", "Bottom Right")
     var pipPosition by remember { mutableStateOf(CameraStateStore.pipPosition) }
     var pipFrame by remember { mutableStateOf(CameraStateStore.pipFrame) }
@@ -594,11 +565,14 @@ fun MainScreen(onBack: () -> Unit) {
         provider.unbindAll()
         
         try {
+            val primarySelector = if (isFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+            val useCases = mutableListOf<androidx.camera.core.UseCase>(preview, videoCapture)
+            if (forStreaming) useCases.add(imageAnalysis)
+
             if (isDualCameraEnabled && deviceSupportsConcurrentCameras) {
-                val primarySelector = if (isFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
                 val secondarySelector = if (isFrontCamera) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
                 
-                val primaryGroup = UseCaseGroup.Builder().addUseCase(preview)
+                val primaryGroup = UseCaseGroup.Builder().addUseCase(preview).addUseCase(videoCapture)
                 if (forStreaming) primaryGroup.addUseCase(imageAnalysis)
                 
                 val secondaryGroup = UseCaseGroup.Builder().addUseCase(secondaryPreview)
@@ -608,19 +582,30 @@ fun MainScreen(onBack: () -> Unit) {
                 val secondaryConfig = SingleCameraConfig(secondarySelector, secondaryGroup.build(), lifecycleOwner)
                 
                 val concurrentCamera = provider.bindToLifecycle(listOf(primaryConfig, secondaryConfig))
-                cameraControl = concurrentCamera.cameras.firstOrNull()?.cameraControl
+                val cam = concurrentCamera.cameras.firstOrNull()
+                cameraControl = cam?.cameraControl
                 
+                // Re-apply zoom if it was set
+                if (zoomRatio > 1f) {
+                    cameraControl?.setZoomRatio(zoomRatio)
+                }
+                // Re-apply torch if it was on
+                cameraControl?.enableTorch(isTorchOn)
+
                 preview.setSurfaceProvider(surfaceProvider)
                 secondaryPreview.setSurfaceProvider(secondarySurfaceProvider)
                 Log.d("MainScreen", "Dual Camera bound with streaming: $forStreaming")
             } else {
-                val primarySelector = if (isFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-                val useCases = mutableListOf<androidx.camera.core.UseCase>(preview)
-                if (forStreaming) useCases.add(imageAnalysis)
-                
                 val camera = provider.bindToLifecycle(lifecycleOwner, primarySelector, *useCases.toTypedArray())
                 cameraControl = camera.cameraControl
                 
+                // Re-apply zoom if it was set
+                if (zoomRatio > 1f) {
+                    cameraControl?.setZoomRatio(zoomRatio)
+                }
+                // Re-apply torch if it was on
+                cameraControl?.enableTorch(isTorchOn)
+
                 preview.setSurfaceProvider(surfaceProvider)
                 Log.d("MainScreen", "Single Camera bound with streaming: $forStreaming")
             }
@@ -631,6 +616,106 @@ fun MainScreen(onBack: () -> Unit) {
                 isDualCameraEnabled = false
                 android.widget.Toast.makeText(context, "Picture in Picture not supported on this device", android.widget.Toast.LENGTH_LONG).show()
                 bindCamera(forStreaming)
+            }
+        }
+    }
+
+    fun startLocalRecording() {
+        val name = "MaestroRecord_${System.currentTimeMillis()}.mp4"
+        val contentValues = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+            if (android.os.Build.VERSION.SDK_INT > android.os.Build.VERSION_CODES.P) {
+                put(android.provider.MediaStore.Video.Media.RELATIVE_PATH, "Movies/MaestroTap")
+            }
+        }
+
+        val mediaStoreOutputOptions = androidx.camera.video.MediaStoreOutputOptions
+            .Builder(context.contentResolver, android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+            .setContentValues(contentValues)
+            .build()
+
+        activeRecording = videoCapture.output
+            .prepareRecording(context, mediaStoreOutputOptions)
+            .withAudioEnabled()
+            .start(androidx.core.content.ContextCompat.getMainExecutor(context)) { recordEvent ->
+                when(recordEvent) {
+                    is androidx.camera.video.VideoRecordEvent.Start -> {
+                        isRecordingLocally = true
+                    }
+                    is androidx.camera.video.VideoRecordEvent.Finalize -> {
+                        isRecordingLocally = false
+                        if (recordEvent.hasError()) {
+                            activeRecording?.stop()
+                            activeRecording = null
+                            Log.e("MainScreen", "Recording error: ${recordEvent.error}")
+                        } else {
+                            android.widget.Toast.makeText(context, "Video saved to Gallery", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+    }
+
+    fun stopLocalRecording() {
+        activeRecording?.stop()
+        activeRecording = null
+        isRecordingLocally = false
+    }
+
+    fun toggleStream() {
+        if (scannedHost == null) {
+            menuExpanded = true
+            return
+        }
+        
+        if (isStreaming) {
+            coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                isStreaming = false
+                streamingManager?.stopRecording {
+                    coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                        imageAnalysis.clearAnalyzer()
+                        secondaryImageAnalysis.clearAnalyzer()
+                        bindCamera(forStreaming = false)
+                        streamingManager = null
+                    }
+                }
+            }
+        } else {
+            coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                isConnecting = true
+                val client = StreamingClient()
+                client.onError = {
+                    coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                        streamingManager?.stopRecording()
+                        imageAnalysis.clearAnalyzer()
+                        secondaryImageAnalysis.clearAnalyzer()
+                        bindCamera(forStreaming = false)
+                        isStreaming = false
+                        isConnecting = false
+                    }
+                }
+                try {
+                    client.connect(scannedHost!!, 8888)
+                    val manager = StreamingManager(context, client)
+                    manager.manualRotation = manualRotation
+                    manager.zoomRatio = zoomRatio
+                    streamingManager = manager
+                    
+                    bindCamera(forStreaming = true)
+                    imageAnalysis.setAnalyzer(cameraExecutor, manager.imageAnalyzer)
+                    if (isDualCameraEnabled) {
+                        secondaryImageAnalysis.setAnalyzer(cameraExecutor, manager.secondaryAnalyzer)
+                    }
+                    manager.startRecording()
+                    isStreaming = true
+                    isConnecting = false
+                } catch (e: Exception) {
+                    Log.e("MainScreen", "Remote connection or recording start failed", e)
+                    client.disconnect()
+                    isConnecting = false
+                    android.widget.Toast.makeText(context, "Connection Failed", android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -746,6 +831,7 @@ fun MainScreen(onBack: () -> Unit) {
                     detectTransformGestures { _, _, zoom, _ ->
                         zoomRatio = (zoomRatio * zoom).coerceIn(1f, 5f)
                         cameraControl?.setZoomRatio(zoomRatio)
+                        streamingManager?.zoomRatio = zoomRatio
                     }
                 }
         ) {
@@ -779,11 +865,104 @@ fun MainScreen(onBack: () -> Unit) {
                 }
             }
             
+            // --- SIDE CONTROLS (Left) ---
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 16.dp)
+                    .background(Color.Black.copy(alpha = 0.4f), RoundedCornerShape(24.dp))
+                    .padding(vertical = 12.dp, horizontal = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                // Torch Button
+                IconButton(
+                    onClick = { 
+                        isTorchOn = !isTorchOn
+                        cameraControl?.enableTorch(isTorchOn)
+                    },
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FlashlightOn, 
+                        contentDescription = "Torch",
+                        tint = if (isTorchOn) Color.Yellow else Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+
+                // Stream Button
+                Surface(
+                    onClick = { toggleStream() },
+                    shape = RoundedCornerShape(20.dp),
+                    color = if (isStreaming) Color.Red else Color.DarkGray,
+                    modifier = Modifier.width(80.dp).height(36.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically, 
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        if (isConnecting) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
+                        } else {
+                            Box(modifier = Modifier.size(6.dp).background(if (isStreaming) Color.White else Color.Gray, RoundedCornerShape(3.dp)))
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isStreaming) "LIVE" else "STREAM", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // Record Button
+                IconButton(
+                    onClick = { 
+                        if (isRecordingLocally) stopLocalRecording() else startLocalRecording()
+                    },
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = "Record",
+                        tint = if (isRecordingLocally) Color.Red else Color.White,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
+
             // Switch Camera Button
             IconButton(
                 onClick = {
-                    isFrontCamera = !isFrontCamera
-                    bindCamera(forStreaming = isStreaming)
+                    coroutineScope.launch {
+                        val wasRecording = isRecordingLocally
+                        val wasStreaming = isStreaming
+                        
+                        // 1. If recording, stop current session (it will save the file)
+                        if (wasRecording) {
+                            stopLocalRecording()
+                            // Wait a moment for the recorder to release hardware
+                            kotlinx.coroutines.delay(300)
+                        }
+                        
+                        // 2. Toggle camera state
+                        isFrontCamera = !isFrontCamera
+                        
+                        // 3. Re-bind camera use cases
+                        bindCamera(forStreaming = wasStreaming)
+                        
+                        // 4. If we were recording, start a NEW session on the new camera
+                        if (wasRecording) {
+                            kotlinx.coroutines.delay(500) // Give CameraX time to warm up new sensor
+                            startLocalRecording()
+                        }
+                        
+                        // 5. If we were streaming, ensure analyzer is still active
+                        if (wasStreaming && streamingManager != null) {
+                            imageAnalysis.setAnalyzer(cameraExecutor, streamingManager!!.imageAnalyzer)
+                            if (isDualCameraEnabled) {
+                                secondaryImageAnalysis.setAnalyzer(cameraExecutor, streamingManager!!.secondaryAnalyzer)
+                            }
+                        }
+                    }
                 },
                 modifier = Modifier.align(Alignment.TopStart).padding(16.dp)
             ) {
@@ -812,7 +991,7 @@ fun MainScreen(onBack: () -> Unit) {
                 modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.ArrowBack,
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back",
                     tint = Color.White
                 )

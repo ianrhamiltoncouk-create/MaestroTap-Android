@@ -21,6 +21,7 @@ class StreamingManager(
     var pipFrame: Boolean = true
     var jpegQuality: Int = 70 // <-- Default quality changed from 90 to 70
     var manualRotation: Int = 0
+    var zoomRatio: Float = 1f
 
     // --- Reusable Objects to Reduce GC Pressure ---
     private val matrix = Matrix()
@@ -42,17 +43,38 @@ class StreamingManager(
     @Volatile
     private var latestSecondaryBitmap: Bitmap? = null
 
+    private fun cropBitmap(src: Bitmap, ratio: Float): Bitmap {
+        if (ratio <= 1f) return src
+        val width = src.width
+        val height = src.height
+        val newWidth = (width / ratio).toInt()
+        val newHeight = (height / ratio).toInt()
+        val x = (width - newWidth) / 2
+        val y = (height - newHeight) / 2
+        val cropped = Bitmap.createBitmap(src, x, y, newWidth, newHeight)
+        // Note: we don't recycle src here as it might be used elsewhere or handled by caller
+        return cropped
+    }
+
     val secondaryAnalyzer = ImageAnalysis.Analyzer { imageProxy ->
         if (!isRecording) {
             imageProxy.close()
             return@Analyzer
         }
         try {
-            val bitmap = imageProxy.toBitmap()
+            var bitmap = imageProxy.toBitmap()
+            
+            // Apply zoom crop if needed for secondary
+            if (zoomRatio > 1f) {
+                val cropped = cropBitmap(bitmap, zoomRatio)
+                bitmap.recycle()
+                bitmap = cropped
+            }
+
             matrix.reset()
             matrix.postRotate((imageProxy.imageInfo.rotationDegrees + manualRotation).toFloat())
             latestSecondaryBitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-            bitmap.recycle() // Recycle original bitmap
+            bitmap.recycle() // Recycle original/cropped bitmap
         } catch (e: Exception) {
             Log.e(TAG, "Failed to process secondary frame", e)
         } finally {
@@ -69,7 +91,15 @@ class StreamingManager(
         try {
             if (fadeAlpha < 1f) fadeAlpha = (fadeAlpha + 0.02f).coerceAtMost(1f)
 
-            val bitmap = imageProxy.toBitmap()
+            var bitmap = imageProxy.toBitmap()
+            
+            // APPLY ZOOM CROP
+            if (zoomRatio > 1f) {
+                val cropped = cropBitmap(bitmap, zoomRatio)
+                bitmap.recycle()
+                bitmap = cropped
+            }
+
             val totalRotation = (imageProxy.imageInfo.rotationDegrees + manualRotation) % 360
             matrix.reset()
             matrix.postRotate(totalRotation.toFloat())
