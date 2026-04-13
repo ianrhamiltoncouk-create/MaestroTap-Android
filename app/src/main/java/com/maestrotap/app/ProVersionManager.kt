@@ -85,6 +85,32 @@ class ProVersionManager(
     }
 
     /**
+     * Activates a 3-month trial directly without a promo code.
+     * Returns a status message.
+     */
+    fun activateTrialDirectly(): String {
+        val prefs = context.getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+        val androidId = android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
+        
+        // --- Security Check: Has this device already used a 3-month promo? ---
+        val usedHardwareId = prefs.getString("promo_used_hardware_id", null)
+        if (usedHardwareId == androidId) {
+            return "ALREADY_USED"
+        }
+
+        // --- Activation ---
+        prefs.edit().apply {
+            putLong("promo_3m_start_time", System.currentTimeMillis())
+            putString("promo_used_hardware_id", androidId)
+            putString("promo_used_code", "DIRECT_BUTTON_CLICK")
+            apply()
+        }
+        
+        checkProStatus()
+        return "SUCCESS"
+    }
+
+    /**
      * Validates a 3-month promo code and links it to hardware ID.
      * Returns a status message.
      */

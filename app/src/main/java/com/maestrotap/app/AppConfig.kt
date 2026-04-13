@@ -23,6 +23,21 @@ object AppConfig {
         if (!MASTER_MEDIA_GATE) return false
         
         val prefs = context.getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
-        return prefs.getBoolean("runtime_media_enabled", false)
+        
+        // 1. Check if manually enabled via secret code (permanent)
+        val runtimeEnabled = prefs.getBoolean("runtime_media_enabled", false)
+        
+        // 2. Check if 3-Month Pro Promo is active
+        val promoStartTime = prefs.getLong("promo_3m_start_time", 0L)
+        val isPromoActive = if (promoStartTime > 0L) {
+            val currentTime = System.currentTimeMillis()
+            val ninetyDaysMs = 90L * 24 * 60 * 60 * 1000
+            (currentTime - promoStartTime) < ninetyDaysMs
+        } else false
+
+        // 3. Check if standard Google Play Pro is active (using the same preference key ProVersionManager uses)
+        val isGooglePlayPro = prefs.getBoolean("is_pro_version", false) || prefs.getBoolean("is_pro_promo", false)
+
+        return runtimeEnabled || isPromoActive || isGooglePlayPro
     }
 }

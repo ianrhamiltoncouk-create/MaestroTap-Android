@@ -268,6 +268,15 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         sessionTimerHandler.removeCallbacks(sessionTimerRunnable)
     }
 
+    fun redirectToPlayStore() {
+        val appPackageName = packageName
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$appPackageName")))
+        } catch (e: Exception) {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$appPackageName")))
+        }
+    }
+
     private fun resetSessionTimer() {
         if (!isProUser) {
             return
@@ -277,6 +286,52 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         binding.sessionTimer.text = "00:00:00"
         binding.sessionTimer.visibility = View.GONE
         binding.btnResetTimer.visibility = View.GONE
+    }
+
+    private fun manualResetWithPrompt() {
+        if (!isProUser) {
+            return
+        }
+
+        // Only prompt if they had a significant session (e.g. > 10 mins)
+        if (sessionTimeSeconds > 600) {
+            val hasReviewed = prefs.getBoolean("has_prompted_review", false)
+            if (!hasReviewed) {
+                showReviewPrompt()
+            }
+        }
+        resetSessionTimer()
+    }
+
+    private fun showTrialExpiredPrompt() {
+        AlertDialog.Builder(this)
+            .setTitle("Trial Period Ended")
+            .setMessage("Your 3-month Pro trial has finished. We hope you enjoyed the advanced features! Would you mind leaving a review? You can also upgrade to permanent Pro to keep your features.")
+            .setPositiveButton("Rate & Review") { _, _ ->
+                prefs.edit().putBoolean("has_prompted_expiry", true).apply()
+                redirectToPlayStore()
+            }
+            .setNeutralButton("Upgrade to Pro") { _, _ ->
+                prefs.edit().putBoolean("has_prompted_expiry", true).apply()
+                proVersionManager.launchPurchaseFlow(this)
+            }
+            .setNegativeButton("Later", null)
+            .show()
+    }
+
+    private fun showReviewPrompt() {
+        AlertDialog.Builder(this)
+            .setTitle("Enjoying MaestroTap?")
+            .setMessage("We hope you had a great session! Would you mind leaving a quick review? It really helps us grow.")
+            .setPositiveButton("Rate Now") { _, _ ->
+                prefs.edit().putBoolean("has_prompted_review", true).apply()
+                redirectToPlayStore()
+            }
+            .setNegativeButton("Later", null)
+            .setNeutralButton("Don't ask again") { _, _ ->
+                prefs.edit().putBoolean("has_prompted_review", true).apply()
+            }
+            .show()
     }
     // -----------------------
 
@@ -739,6 +794,31 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                     binding.proLabel.isVisible = isProUser
                     binding.sessionTimer.isVisible = isProUser
                     binding.btnResetTimer.isVisible = isProUser
+
+                    // Auto-show/hide Media Tab based on Pro status
+                    if (AppConfig.isMediaEnabled(this@MainActivity)) {
+                        if (binding.tabMedia.visibility != View.VISIBLE) {
+                            binding.tabMedia.visibility = View.VISIBLE
+                            setupCameraComposeView()
+                        }
+                    } else {
+                        binding.tabMedia.visibility = View.GONE
+                        if (activeTab == binding.tabMedia) {
+                            setActiveTab(binding.tabControls)
+                        }
+
+                        // Check if 3-month trial JUST expired to prompt for review/purchase
+                        val promoStartTime = prefs.getLong("promo_3m_start_time", 0L)
+                        if (promoStartTime > 0L) {
+                            val ninetyDaysMs = 90L * 24 * 60 * 60 * 1000
+                            val expired = (System.currentTimeMillis() - promoStartTime) >= ninetyDaysMs
+                            val alreadyPromptedExpiry = prefs.getBoolean("has_prompted_expiry", false)
+                            
+                            if (expired && !alreadyPromptedExpiry) {
+                                showTrialExpiredPrompt()
+                            }
+                        }
+                    }
 
                     // Force a refresh of the current tab's UI to show/hide pro features
                     activeTab?.let { currentTab ->
@@ -2241,7 +2321,26 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             .show()
     }
 
-    private fun showPromoCodeDialog() {
+    fun activateTrialDirectly() {
+        val result = proVersionManager.activateTrialDirectly()
+        when (result) {
+            "SUCCESS" -> {
+                Toast.makeText(this, "3-Month Pro Trial Activated!", Toast.LENGTH_SHORT).show()
+                if (AppConfig.isMediaEnabled(this)) {
+                    binding.tabMedia.visibility = View.VISIBLE
+                    setupCameraComposeView()
+                }
+            }
+            "ALREADY_USED" -> {
+                Toast.makeText(this, "A 3-month trial has already been used on this device.", Toast.LENGTH_LONG).show()
+            }
+            else -> {
+                Toast.makeText(this, "Activation failed.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun showPromoCodeDialog() {
         val input = EditText(this).apply {
             hint = getString(R.string.enter_code)
             setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.light_gray))
@@ -2263,6 +2362,10 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 when (promoStatus) {
                     "SUCCESS" -> {
                         Toast.makeText(this, "3-Month Pro Promo Activated!", Toast.LENGTH_SHORT).show()
+                        if (AppConfig.isMediaEnabled(this)) {
+                            binding.tabMedia.visibility = View.VISIBLE
+                            setupCameraComposeView()
+                        }
                         return@setPositiveButton
                     }
                     "ALREADY_USED" -> {

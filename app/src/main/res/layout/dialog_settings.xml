@@ -23,6 +23,22 @@
             android:text="Flic Vol" />
 
         <Button
+            android:id="@+id/btnRedeemTrial"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Activate 3-Month Trial"
+            android:backgroundTint="@color/purple_button" />
+
+        <Button
+            android:id="@+id/btnRateApp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Rate &amp; Review"
+            android:backgroundTint="#4CAF50" />
+
+        <Button
             android:id="@+id/btnDownloadReceiver"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

@@ -73,6 +73,16 @@ class SettingsDialog : DialogFragment() {
             dismiss()
         }
 
+        binding.btnRedeemTrial.setOnClickListener {
+            (activity as? MainActivity)?.activateTrialDirectly()
+            dismiss()
+        }
+
+        binding.btnRateApp.setOnClickListener {
+            (activity as? MainActivity)?.redirectToPlayStore()
+            dismiss()
+        }
+
         if (AppConfig.ENABLE_STAGE_MEDIA) {
             binding.btnDownloadReceiver.visibility = View.VISIBLE
             binding.btnDownloadReceiver.setOnClickListener {
