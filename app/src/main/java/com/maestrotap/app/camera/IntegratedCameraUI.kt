@@ -46,17 +46,16 @@ fun IntegratedCameraUI(
     onAddCueTrack: (String, Int, String) -> Unit,
     onClose: () -> Unit
 ) {
-    MaterialTheme {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            // Apply safe drawing padding to ensure icons aren't hidden by camera cutouts or system bars
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-            ) {
-                // Re-use the existing AppContent but with added functionality
-                AppContent(onAddCueTrack = onAddCueTrack, onBack = onClose)
-            }
+    // Force dark color scheme so window insets padding shows as dark, not white
+    val darkColors = androidx.compose.material3.darkColorScheme(
+        background = androidx.compose.ui.graphics.Color(0xFF17161D),
+        surface = androidx.compose.ui.graphics.Color(0xFF17161D)
+    )
+    
+    MaterialTheme(colorScheme = darkColors) {
+        Surface(modifier = Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color.Transparent) {
+            // Re-use the existing AppContent but with added functionality
+            AppContent(onAddCueTrack = onAddCueTrack, onBack = onClose)
         }
     }
 }
