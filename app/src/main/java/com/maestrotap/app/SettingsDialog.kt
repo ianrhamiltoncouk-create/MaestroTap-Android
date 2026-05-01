@@ -17,6 +17,12 @@ class SettingsDialog : DialogFragment() {
     private var _binding: DialogSettingsBinding? = null
     private val binding get() = _binding!!
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Use the standard dark dialog theme
+        setStyle(STYLE_NORMAL, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
+    }
+
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
         savedInstanceState: Bundle?
@@ -86,9 +92,35 @@ class SettingsDialog : DialogFragment() {
         if (AppConfig.ENABLE_STAGE_MEDIA) {
             binding.btnDownloadReceiver.visibility = View.VISIBLE
             binding.btnDownloadReceiver.setOnClickListener {
-                val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(AppConfig.PC_RECEIVER_URL))
-                startActivity(intent)
+                val url = AppConfig.PC_RECEIVER_URL
+                AlertDialog.Builder(requireContext())
+                    .setTitle(R.string.download_pc_receiver)
+                    .setMessage(getString(R.string.download_receiver_desc, url))
+                    .setPositiveButton(R.string.copy_link) { _, _ ->
+                        val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        val clip = android.content.ClipData.newPlainText("Receiver URL", url)
+                        clipboard.setPrimaryClip(clip)
+                        android.widget.Toast.makeText(requireContext(), R.string.link_copied, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton(R.string.direct_download) { _, _ ->
+                        val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                        startActivity(intent)
+                    }
+                    .setNeutralButton(android.R.string.cancel, null)
+                    .show()
             }
+        }
+
+        val networkPlayEnabled = prefs.getBoolean("network_play_enabled", false)
+        binding.switchNetworkPlay.isChecked = networkPlayEnabled
+        binding.switchNetworkPlay.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean("network_play_enabled", isChecked).apply()
+        }
+
+        val mutePhoneEnabled = prefs.getBoolean("mute_phone_audio", false)
+        binding.switchMutePhone.isChecked = mutePhoneEnabled
+        binding.switchMutePhone.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean("mute_phone_audio", isChecked).apply()
         }
     }
 

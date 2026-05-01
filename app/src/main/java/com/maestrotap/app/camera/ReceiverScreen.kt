@@ -1,5 +1,8 @@
 package com.maestrotap.app.camera
 
+import androidx.compose.ui.res.stringResource
+import com.maestrotap.app.R
+
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
@@ -318,7 +321,7 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
                 currentStreamImage?.let {
                     Image(
                         bitmap = it,
-                        contentDescription = "Stream",
+                        contentDescription = null,
                         modifier = Modifier.fillMaxSize().clickable { stretchMedia = !stretchMedia },
                         contentScale = if (stretchMedia) ContentScale.FillBounds else ContentScale.Fit
                     )
@@ -359,7 +362,7 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
                             Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
                                 Image(
                                     bitmap = b,
-                                    contentDescription = "PDF Slide",
+                                    contentDescription = null,
                                     modifier = Modifier.fillMaxSize(),
                                     contentScale = ContentScale.Fit
                                 )
@@ -376,6 +379,8 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
                         }
                     } else if (mimeType?.contains("powerpoint") == true || mimeType?.contains("presentation") == true) {
                         // For actual PPT files, launch an external viewer app
+                        val externalOpenedMsg = stringResource(R.string.external_presentation_opened)
+                        val noPptAppMsg = stringResource(R.string.no_ppt_app_error)
                         LaunchedEffect(uri) {
                             try {
                                 val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
@@ -383,11 +388,11 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
                                 intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 context.startActivity(intent)
                             } catch (e: Exception) {
-                                android.widget.Toast.makeText(context, "No app found to open PowerPoint files. Please install PowerPoint or export as PDF.", android.widget.Toast.LENGTH_LONG).show()
+                                android.widget.Toast.makeText(context, noPptAppMsg, android.widget.Toast.LENGTH_LONG).show()
                             }
                         }
                         Box(modifier = Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-                            Text("External Presentation Opened...", color = Color.White)
+                            Text(externalOpenedMsg, color = Color.White)
                         }
                     } else {
                         // Standard Image Rendering
@@ -400,7 +405,7 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
                         bitmap?.let { b ->
                             Image(
                                 bitmap = b,
-                                contentDescription = "Image Cue",
+                                contentDescription = null,
                                 modifier = Modifier.fillMaxSize().clickable { stretchMedia = !stretchMedia },
                                 contentScale = if (stretchMedia) ContentScale.FillBounds else ContentScale.Fit
                             )
@@ -486,12 +491,12 @@ fun ProjectorSetupUI(
         // Header
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = maestroPurple)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back), tint = maestroPurple)
             }
             Spacer(modifier = Modifier.width(8.dp))
             Column {
-                Text("PROJECTOR MODE", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
-                Text("In-App Media Receiver", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                Text(stringResource(R.string.projector_mode), style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.in_app_media_receiver), style = MaterialTheme.typography.labelSmall, color = Color.Gray)
             }
         }
         
@@ -509,15 +514,15 @@ fun ProjectorSetupUI(
                 if (qrBmp != null) {
                     Image(
                         bitmap = qrBmp.asImageBitmap(),
-                        contentDescription = "QR",
+                        contentDescription = stringResource(R.string.qr),
                         modifier = Modifier.size(80.dp).clip(RoundedCornerShape(8.dp)).background(Color.White)
                     )
                 }
                 Spacer(modifier = Modifier.width(16.dp))
                 Column {
-                    Text("RECEIVER IP", style = MaterialTheme.typography.labelSmall, color = maestroPurple)
+                    Text(stringResource(R.string.receiver_ip), style = MaterialTheme.typography.labelSmall, color = maestroPurple)
                     Text("$ipAddress:8888", style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.Bold)
-                    Text(if (isConnected) "CONNECTED" else "WAITING FOR SENDER...", color = if (isConnected) Color.Green else Color.Yellow, style = MaterialTheme.typography.labelSmall)
+                    Text(if (isConnected) stringResource(R.string.connected) else stringResource(R.string.waiting_for_sender), color = if (isConnected) Color.Green else Color.Yellow, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -529,30 +534,30 @@ fun ProjectorSetupUI(
             colors = ButtonDefaults.buttonColors(containerColor = Color.DarkGray, contentColor = Color.White),
             shape = RoundedCornerShape(12.dp)
         ) {
-            Text("ENTER STANDBY (BLACK SCREEN)", fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.enter_standby), fontWeight = FontWeight.Bold)
         }
         
         Spacer(modifier = Modifier.height(24.dp))
-        Text("MEDIA LIBRARY SLOTS", style = MaterialTheme.typography.labelLarge, color = Color.Gray, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.media_library_slots), style = MaterialTheme.typography.labelLarge, color = Color.Gray, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(12.dp))
         
         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { Text("Images (Slots 1-4)", color = maestroPurple, style = MaterialTheme.typography.labelSmall) }
+            item { Text(stringResource(R.string.images_slots), color = maestroPurple, style = MaterialTheme.typography.labelSmall) }
             items(4) { i ->
                 val slotIdx = i + 1
                 MediaSlotItem(
-                    label = "Slot $slotIdx",
+                    label = stringResource(R.string.slot_label, slotIdx),
                     path = imageSlots[slotIdx],
                     onPick = { uri -> onUpdateSlot("IMAGE", slotIdx, uri) }
                 )
             }
             
             item { Spacer(modifier = Modifier.height(12.dp)) }
-            item { Text("Videos (Slots 1-4)", color = maestroPurple, style = MaterialTheme.typography.labelSmall) }
+            item { Text(stringResource(R.string.videos_slots), color = maestroPurple, style = MaterialTheme.typography.labelSmall) }
             items(4) { i ->
                 val slotIdx = i + 1
                 MediaSlotItem(
-                    label = "Slot $slotIdx",
+                    label = stringResource(R.string.slot_label, slotIdx),
                     path = videoSlots[slotIdx],
                     onPick = { uri -> onUpdateSlot("VIDEO", slotIdx, uri) },
                     isVideo = true
@@ -598,7 +603,7 @@ fun MediaSlotItem(label: String, path: String?, onPick: (Uri?) -> Unit, isVideo:
             Column(modifier = Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
                 Text(
-                    text = if (path != null) Uri.parse(path).getFileName(context) else "Empty Slot",
+                    text = if (path != null) Uri.parse(path).getFileName(context) else stringResource(R.string.empty_slot),
                     color = if (path != null) Color.White else Color.DarkGray,
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1
@@ -606,14 +611,15 @@ fun MediaSlotItem(label: String, path: String?, onPick: (Uri?) -> Unit, isVideo:
             }
             if (path != null) {
                 IconButton(onClick = { onPick(null) }) {
-                    Icon(Icons.Default.Delete, contentDescription = "Clear", tint = Color.Red.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.clear), tint = Color.Red.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
                 }
             } else {
-                Icon(Icons.Default.Add, contentDescription = "Add", tint = Color.Gray, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add), tint = Color.Gray, modifier = Modifier.size(18.dp))
             }
         }
     }
 }
+
 
 private suspend fun handleConnection(socket: Socket, onFrame: suspend (android.graphics.Bitmap) -> Unit) {
     withContext(Dispatchers.IO) {

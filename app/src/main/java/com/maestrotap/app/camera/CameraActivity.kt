@@ -1,5 +1,8 @@
 package com.maestrotap.app.camera
 
+import androidx.compose.ui.res.stringResource
+import com.maestrotap.app.R
+
 import android.Manifest
 import android.app.Activity
 import android.os.Bundle
@@ -8,6 +11,7 @@ import android.util.Log
 import android.util.Patterns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
 import androidx.camera.core.ConcurrentCamera.SingleCameraConfig
@@ -71,16 +75,16 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.util.Consumer
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 
 class CameraActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         
         // Keep screen on
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        
-        // This is still good for the initial setup
-        WindowCompat.setDecorFitsSystemWindows(window, false)
 
         setContent {
             MaterialTheme {
@@ -202,14 +206,14 @@ fun CueToolButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageV
             modifier = Modifier.background(Color(0xFF17161D))
         ) {
             DropdownMenuItem(
-                text = { Text("Add START Cue (ON)", color = Color.Green) },
+                text = { Text(stringResource(R.string.add_start_cue), color = Color.Green) },
                 onClick = { 
                     expanded = false
                     onAddCue("start")
                 }
             )
             DropdownMenuItem(
-                text = { Text("Add STOP Cue (OFF)", color = Color.Red) },
+                text = { Text(stringResource(R.string.add_stop_cue), color = Color.Red) },
                 onClick = { 
                     expanded = false
                     onAddCue("stop")
@@ -232,26 +236,30 @@ fun MediaDashboardScreen(
     val maestroWhite = Color(0xFFEAEAEA)
 
     Column(
-        modifier = Modifier.fillMaxSize().background(maestroDark).padding(24.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(maestroDark)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("StageCast Live", style = MaterialTheme.typography.headlineLarge, color = maestroPurple, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-        Text("PRO SHOW CONTROL", style = MaterialTheme.typography.labelSmall, color = maestroGray, letterSpacing = 2.sp)
+        Text(stringResource(R.string.stagecast_live_title), style = MaterialTheme.typography.headlineLarge, color = maestroPurple, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text(stringResource(R.string.pro_show_control), style = MaterialTheme.typography.labelSmall, color = maestroGray, letterSpacing = 2.sp)
         
         Spacer(modifier = Modifier.height(40.dp))
         
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             DashboardCard(
-                title = "LIVE CAMERA",
-                subtitle = "Stream to PC/Projector",
+                title = stringResource(R.string.live_camera),
+                subtitle = stringResource(R.string.stream_to_pc_desc),
                 icon = Icons.Default.Refresh,
                 color = maestroPurple,
                 onClick = onSelectSender,
                 modifier = Modifier.weight(1f)
             )
             DashboardCard(
-                title = "PROJECTOR",
-                subtitle = "Receive from Camera",
+                title = stringResource(R.string.projector),
+                subtitle = stringResource(R.string.receive_from_camera_desc),
                 icon = Icons.Default.Settings,
                 color = maestroGray,
                 onClick = onSelectReceiver,
@@ -260,7 +268,7 @@ fun MediaDashboardScreen(
         }
 
         Spacer(modifier = Modifier.height(48.dp))
-        Text("STAGE TOOLBOX", style = MaterialTheme.typography.labelLarge, color = maestroGray, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text(stringResource(R.string.stage_toolbox), style = MaterialTheme.typography.labelLarge, color = maestroGray, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
         Spacer(modifier = Modifier.height(20.dp))
 
         // Tool Buttons
@@ -268,21 +276,21 @@ fun MediaDashboardScreen(
             var lastClick by remember { mutableStateOf(0L) }
             val debounce = 500L
 
-            CueToolButton(text = "ADD CAMERA CUE", icon = Icons.Default.Refresh, color = Color(0xFF4CAF50)) { action ->
+            CueToolButton(text = stringResource(R.string.add_camera_cue), icon = Icons.Default.Refresh, color = Color(0xFF4CAF50)) { action ->
                 val now = System.currentTimeMillis()
                 if (now - lastClick > debounce) {
                     onAddCueTrack("camera", 1, action)
                     lastClick = now
                 }
             }
-            CueToolButton(text = "ADD IMAGE CUE", icon = Icons.Default.Settings, color = Color(0xFF2196F3)) { action ->
+            CueToolButton(text = stringResource(R.string.add_image_cue), icon = Icons.Default.Settings, color = Color(0xFF2196F3)) { action ->
                 val now = System.currentTimeMillis()
                 if (now - lastClick > debounce) {
                     onAddCueTrack("image", 1, action)
                     lastClick = now
                 }
             }
-            CueToolButton(text = "ADD VIDEO CUE", icon = Icons.Default.Settings, color = Color(0xFFFF9800)) { action ->
+            CueToolButton(text = stringResource(R.string.add_video_cue), icon = Icons.Default.Settings, color = Color(0xFFFF9800)) { action ->
                 val now = System.currentTimeMillis()
                 if (now - lastClick > debounce) {
                     onAddCueTrack("video", 1, action)
@@ -296,6 +304,9 @@ fun MediaDashboardScreen(
         if (CameraStateStore.scannedHost != null) {
             val host = CameraStateStore.scannedHost!!
             var warningMsg: String? = null
+            
+            val warningDifferentNetworks = stringResource(R.string.warning_different_networks)
+            val warningNoNetwork = stringResource(R.string.warning_no_network)
             
             try {
                 val en = java.net.NetworkInterface.getNetworkInterfaces()
@@ -317,10 +328,10 @@ fun MediaDashboardScreen(
                     val hostSubnet = host.substringBeforeLast(".")
                     val hasMatchingSubnet = localIps.any { it.substringBeforeLast(".") == hostSubnet }
                     if (!hasMatchingSubnet) {
-                        warningMsg = "WARNING: Phone and PC are on different networks!"
+                        warningMsg = warningDifferentNetworks
                     }
                 } else if (localIps.isEmpty() && host != "127.0.0.1") {
-                    warningMsg = "WARNING: Phone is not connected to a network!"
+                    warningMsg = warningNoNetwork
                 }
             } catch (e: Exception) {}
 
@@ -336,7 +347,7 @@ fun MediaDashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("CONNECTED PROJECTOR", style = MaterialTheme.typography.labelSmall, color = if (warningMsg != null) Color(0xFFFF5555) else maestroPurple)
+                        Text(stringResource(R.string.connected_projector), style = MaterialTheme.typography.labelSmall, color = if (warningMsg != null) Color(0xFFFF5555) else maestroPurple)
                         Text(host, style = MaterialTheme.typography.bodyMedium, color = Color.White)
                         if (warningMsg != null) {
                             Spacer(modifier = Modifier.height(4.dp))
@@ -352,7 +363,7 @@ fun MediaDashboardScreen(
         androidx.compose.material3.TextButton(onClick = onBack) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp), tint = maestroPurple)
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Back to Music Player", color = maestroWhite)
+            Text(stringResource(R.string.back_to_music_player), color = maestroWhite)
         }
     }
 }
@@ -374,6 +385,7 @@ fun DashboardCard(title: String, subtitle: String, icon: androidx.compose.ui.gra
         }
     }
 }
+
 @Composable
 fun MainScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -472,6 +484,7 @@ fun MainScreen(onBack: () -> Unit) {
     }
 
     // Auto-Discovery Listener
+    val autoConnectedMsg = stringResource(R.string.auto_connected_pc)
     LaunchedEffect(scannedHost) {
         if (scannedHost == null) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -487,12 +500,12 @@ fun MainScreen(onBack: () -> Unit) {
                             val fullMessage = String(packet.data, 0, packet.length).trim()
                             if (fullMessage.startsWith("STAGECAST_RECEIVER_")) {
                                 val ip = fullMessage.removePrefix("STAGECAST_RECEIVER_")
-                                if (android.util.Patterns.IP_ADDRESS.matcher(ip).matches()) {
-                                    coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                                val ipv4Pattern = Regex("^((25[0-5]|(2[0-4]|1\\d|[1-9]|)\\d)\\.?\\b){4}$")
+                                                                 if (ipv4Pattern.matches(ip)) {                                    coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
                                         scannedHost = ip
                                         context.getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE)
                                             .edit().putString("camera_scanned_host", ip).apply()
-                                        android.widget.Toast.makeText(context, "Auto-Connected to PC ($ip)!", android.widget.Toast.LENGTH_SHORT).show()
+                                        android.widget.Toast.makeText(context, String.format(autoConnectedMsg, ip), android.widget.Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             }
@@ -560,6 +573,7 @@ fun MainScreen(onBack: () -> Unit) {
         onDispose { orientationEventListener.disable() }
     }
 
+    val pipNotSupportedMsg = stringResource(R.string.pip_not_supported)
     fun bindCamera(forStreaming: Boolean) {
         val provider = cameraProvider ?: return
         provider.unbindAll()
@@ -614,12 +628,13 @@ fun MainScreen(onBack: () -> Unit) {
             // Fallback to single camera if concurrent binding fails
             if (isDualCameraEnabled) {
                 isDualCameraEnabled = false
-                android.widget.Toast.makeText(context, "Picture in Picture not supported on this device", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(context, pipNotSupportedMsg, android.widget.Toast.LENGTH_LONG).show()
                 bindCamera(forStreaming)
             }
         }
     }
 
+    val videoSavedMsg = stringResource(R.string.video_saved_gallery)
     fun startLocalRecording() {
         val name = "MaestroRecord_${System.currentTimeMillis()}.mp4"
         val contentValues = android.content.ContentValues().apply {
@@ -650,7 +665,7 @@ fun MainScreen(onBack: () -> Unit) {
                             activeRecording = null
                             Log.e("MainScreen", "Recording error: ${recordEvent.error}")
                         } else {
-                            android.widget.Toast.makeText(context, "Video saved to Gallery", android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(context, videoSavedMsg, android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -663,6 +678,7 @@ fun MainScreen(onBack: () -> Unit) {
         isRecordingLocally = false
     }
 
+    val connFailedMsg = stringResource(R.string.connection_failed)
     fun toggleStream() {
         if (scannedHost == null) {
             menuExpanded = true
@@ -714,7 +730,7 @@ fun MainScreen(onBack: () -> Unit) {
                     Log.e("MainScreen", "Remote connection or recording start failed", e)
                     client.disconnect()
                     isConnecting = false
-                    android.widget.Toast.makeText(context, "Connection Failed", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, connFailedMsg, android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -802,7 +818,8 @@ fun MainScreen(onBack: () -> Unit) {
             onQrCodeScanned = { result ->
                 try {
                     val parts = result.split(":")
-                    if (parts.size == 2 && android.util.Patterns.IP_ADDRESS.matcher(parts[0]).matches()) {
+                    val ipv4Pattern = Regex("^((25[0-5]|(2[0-4]|1\\d|[1-9]|)\\d)\\.?\\b){4}$")
+                    if (parts.size == 2 && ipv4Pattern.matches(parts[0])) {
                         scannedHost = parts[0]
                         // Persist host to shared prefs immediately
                         context.getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE)
@@ -848,12 +865,14 @@ fun MainScreen(onBack: () -> Unit) {
                     else -> Alignment.BottomEnd
                 }
                 
+                // Add safeDrawing padding to PiP if it's at the top or bottom
                 val topPadding = if (pipPosition.startsWith("Top")) 100.dp else 16.dp
                 val bottomPadding = if (pipPosition.startsWith("Bottom")) 100.dp else 16.dp
                 
                 Box(
                     modifier = Modifier
                         .align(pipAlignment)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
                         .padding(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding)
                         .size(120.dp, 160.dp)
                         .clip(RoundedCornerShape(12.dp))
@@ -869,6 +888,7 @@ fun MainScreen(onBack: () -> Unit) {
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(start = 16.dp)
                     .background(Color.Black.copy(alpha = 0.4f), RoundedCornerShape(24.dp))
                     .padding(vertical = 12.dp, horizontal = 8.dp),
@@ -885,7 +905,7 @@ fun MainScreen(onBack: () -> Unit) {
                 ) {
                     Icon(
                         imageVector = Icons.Default.FlashlightOn, 
-                        contentDescription = "Torch",
+                        contentDescription = null,
                         tint = if (isTorchOn) Color.Yellow else Color.White,
                         modifier = Modifier.size(24.dp)
                     )
@@ -909,7 +929,7 @@ fun MainScreen(onBack: () -> Unit) {
                             Box(modifier = Modifier.size(6.dp).background(if (isStreaming) Color.White else Color.Gray, RoundedCornerShape(3.dp)))
                         }
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isStreaming) "LIVE" else "STREAM", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(if (isStreaming) stringResource(R.string.live) else stringResource(R.string.stream), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -922,67 +942,62 @@ fun MainScreen(onBack: () -> Unit) {
                 ) {
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
-                        contentDescription = "Record",
+                        contentDescription = null,
                         tint = if (isRecordingLocally) Color.Red else Color.White,
                         modifier = Modifier.size(28.dp)
                     )
                 }
-            }
 
-            // Switch Camera Button
-            IconButton(
-                onClick = {
-                    coroutineScope.launch {
-                        val wasRecording = isRecordingLocally
-                        val wasStreaming = isStreaming
-                        
-                        // 1. If recording, stop current session (it will save the file)
-                        if (wasRecording) {
-                            stopLocalRecording()
-                            // Wait a moment for the recorder to release hardware
-                            kotlinx.coroutines.delay(300)
-                        }
-                        
-                        // 2. Toggle camera state
-                        isFrontCamera = !isFrontCamera
-                        
-                        // 3. Re-bind camera use cases
-                        bindCamera(forStreaming = wasStreaming)
-                        
-                        // 4. If we were recording, start a NEW session on the new camera
-                        if (wasRecording) {
-                            kotlinx.coroutines.delay(500) // Give CameraX time to warm up new sensor
-                            startLocalRecording()
-                        }
-                        
-                        // 5. If we were streaming, ensure analyzer is still active
-                        if (wasStreaming && streamingManager != null) {
-                            imageAnalysis.setAnalyzer(cameraExecutor, streamingManager!!.imageAnalyzer)
-                            if (isDualCameraEnabled) {
-                                secondaryImageAnalysis.setAnalyzer(cameraExecutor, streamingManager!!.secondaryAnalyzer)
+                // Menu (Cog) Button
+                IconButton(
+                    onClick = { menuExpanded = !menuExpanded },
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+
+                // Switch Camera Button
+                IconButton(
+                    onClick = {
+                        coroutineScope.launch {
+                            val wasRecording = isRecordingLocally
+                            val wasStreaming = isStreaming
+                            
+                            if (wasRecording) {
+                                stopLocalRecording()
+                                kotlinx.coroutines.delay(300)
+                            }
+                            
+                            isFrontCamera = !isFrontCamera
+                            bindCamera(forStreaming = wasStreaming)
+                            
+                            if (wasRecording) {
+                                kotlinx.coroutines.delay(500)
+                                startLocalRecording()
+                            }
+                            
+                            if (wasStreaming && streamingManager != null) {
+                                imageAnalysis.setAnalyzer(cameraExecutor, streamingManager!!.imageAnalyzer)
+                                if (isDualCameraEnabled) {
+                                    secondaryImageAnalysis.setAnalyzer(cameraExecutor, streamingManager!!.secondaryAnalyzer)
+                                }
                             }
                         }
-                    }
-                },
-                modifier = Modifier.align(Alignment.TopStart).padding(16.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "Switch Camera",
-                    tint = Color.White
-                )
-            }
-
-            // Menu Button
-            IconButton(
-                onClick = { menuExpanded = !menuExpanded },
-                modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Settings,
-                    contentDescription = "Menu",
-                    tint = Color.White
-                )
+                    },
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
             
             // Back Button
@@ -992,7 +1007,7 @@ fun MainScreen(onBack: () -> Unit) {
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = null,
                     tint = Color.White
                 )
             }
@@ -1008,17 +1023,21 @@ fun MainScreen(onBack: () -> Unit) {
                     color = menuBg,
                     border = androidx.compose.foundation.BorderStroke(1.dp, primary.copy(alpha = 0.3f))
                 ) {
+                    val scrollState = rememberScrollState()
                     Column(
-                        modifier = Modifier.padding(16.dp).width(300.dp),
+                        modifier = Modifier
+                            .padding(16.dp)
+                            .width(300.dp)
+                            .verticalScroll(scrollState),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("STAGE CAMERA SETTINGS", style = MaterialTheme.typography.titleMedium, color = primary, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        Text(stringResource(R.string.stage_camera_settings), style = MaterialTheme.typography.titleMedium, color = primary, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                         Spacer(modifier = Modifier.height(16.dp))
                         
                         val btnColors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF1F1E24), contentColor = textCol)
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Camera ID:", style = MaterialTheme.typography.bodyLarge, color = textCol)
+                            Text(stringResource(R.string.camera_id_label), style = MaterialTheme.typography.bodyLarge, color = textCol)
                             Spacer(modifier = Modifier.width(8.dp))
                             Button(onClick = { 
                                 cameraId = (cameraId + 1) % 5 
@@ -1026,13 +1045,13 @@ fun MainScreen(onBack: () -> Unit) {
                                 context.getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE)
                                     .edit().putInt("camera_device_id", cameraId).apply()
                             }, colors = btnColors) {
-                                Text(if (cameraId == 0) "All" else "Cam $cameraId", color = textCol)
+                                Text(if (cameraId == 0) stringResource(R.string.cam_all) else stringResource(R.string.cam_label, cameraId), color = textCol)
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Image Rotation:", style = MaterialTheme.typography.bodyLarge, color = textCol)
+                            Text(stringResource(R.string.image_rotation_label), style = MaterialTheme.typography.bodyLarge, color = textCol)
                             Spacer(modifier = Modifier.width(8.dp))
                             Button(onClick = { manualRotation = (manualRotation + 90) % 360 }, colors = btnColors) {
                                 Text("$manualRotation°", color = textCol)
@@ -1042,7 +1061,7 @@ fun MainScreen(onBack: () -> Unit) {
 
                         if (deviceSupportsConcurrentCameras) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Dual Camera (PiP)", style = MaterialTheme.typography.bodyLarge, color = textCol)
+                                Text(stringResource(R.string.dual_camera_pip), style = MaterialTheme.typography.bodyLarge, color = textCol)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Switch(
                                     checked = isDualCameraEnabled,
@@ -1058,7 +1077,7 @@ fun MainScreen(onBack: () -> Unit) {
                             
                             if (isDualCameraEnabled) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Position:", style = MaterialTheme.typography.bodyMedium, color = textCol)
+                                    Text(stringResource(R.string.position_label), style = MaterialTheme.typography.bodyMedium, color = textCol)
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Button(onClick = {
                                         val nextIndex = (pipPositionOptions.indexOf(pipPosition) + 1) % pipPositionOptions.size
@@ -1068,7 +1087,7 @@ fun MainScreen(onBack: () -> Unit) {
                                     }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Show Frame", style = MaterialTheme.typography.bodyMedium, color = textCol)
+                                    Text(stringResource(R.string.show_frame), style = MaterialTheme.typography.bodyMedium, color = textCol)
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Switch(
                                         checked = pipFrame,
@@ -1081,7 +1100,7 @@ fun MainScreen(onBack: () -> Unit) {
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Stream Quality:", style = MaterialTheme.typography.bodyLarge, color = textCol)
+                            Text(stringResource(R.string.stream_quality_label), style = MaterialTheme.typography.bodyLarge, color = textCol)
                             Spacer(modifier = Modifier.width(8.dp))
                             Button(onClick = {
                                 val nextIndex = (streamQualityOptions.indexOf(streamQuality) + 1) % streamQualityOptions.size
@@ -1093,9 +1112,9 @@ fun MainScreen(onBack: () -> Unit) {
                         Spacer(modifier = Modifier.height(16.dp))
 
                         if (hotspotSsid != null) {
-                            Text("Hotspot Active!", color = textCol)
-                            Text("Network: $hotspotSsid", style = MaterialTheme.typography.bodyLarge, color = primary)
-                            Text("Password: $hotspotPass", style = MaterialTheme.typography.bodyLarge, color = primary)
+                            Text(stringResource(R.string.hotspot_active), color = textCol)
+                            Text(stringResource(R.string.network_label, hotspotSsid!!), style = MaterialTheme.typography.bodyLarge, color = primary)
+                            Text(stringResource(R.string.password_label, hotspotPass!!), style = MaterialTheme.typography.bodyLarge, color = primary)
                             Spacer(modifier = Modifier.height(8.dp))
                             
                             val qrBmp = remember(hotspotSsid, hotspotPass) {
@@ -1104,11 +1123,11 @@ fun MainScreen(onBack: () -> Unit) {
                             if (qrBmp != null) {
                                 androidx.compose.foundation.Image(
                                     bitmap = qrBmp.asImageBitmap(),
-                                    contentDescription = "Wi-Fi QR Code",
+                                    contentDescription = null,
                                     modifier = Modifier.size(150.dp).clip(RoundedCornerShape(8.dp))
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
-                                Text("Scan to connect Wi-Fi", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                                Text(stringResource(R.string.scan_to_connect_wifi), style = MaterialTheme.typography.labelSmall, color = Color.Gray)
                                 Spacer(modifier = Modifier.height(8.dp))
                             }
                             
@@ -1116,12 +1135,13 @@ fun MainScreen(onBack: () -> Unit) {
                                 hotspotManager.stopHotspot()
                                 hotspotSsid = null
                                 hotspotPass = null
-                            }, colors = btnColors) { Text("Stop Offline Wi-Fi", color = textCol) }
+                            }, colors = btnColors) { Text(stringResource(R.string.stop_offline_wifi), color = textCol) }
                             Spacer(modifier = Modifier.height(16.dp))
                         }
 
                         if (scannedHost == null) {
                             if (hotspotSsid == null) {
+                                val hotspotFailedMsg = stringResource(R.string.hotspot_failed)
                                 Button(onClick = {
                                     isStartingHotspot = true
                                     hotspotManager.startHotspot(
@@ -1133,19 +1153,19 @@ fun MainScreen(onBack: () -> Unit) {
                                         onFailure = {
                                             Log.e("MainScreen", "Failed to start hotspot")
                                             isStartingHotspot = false
-                                            android.widget.Toast.makeText(context, "Hotspot failed! Make sure GPS is ON.", android.widget.Toast.LENGTH_LONG).show()
+                                            android.widget.Toast.makeText(context, hotspotFailedMsg, android.widget.Toast.LENGTH_LONG).show()
                                         }                                    )
                                 }, enabled = !isStartingHotspot, colors = btnColors) {
                                     if (isStartingHotspot) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = primary)
-                                    else Text("Create Phone Wi-Fi Server", color = textCol)
+                                    else Text(stringResource(R.string.create_phone_wifi_server), color = textCol)
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
                             }
-                            Button(onClick = { showScanner = true; menuExpanded = false }, colors = btnColors) { Text("Scan to Connect", color = textCol) }
+                            Button(onClick = { showScanner = true; menuExpanded = false }, colors = btnColors) { Text(stringResource(R.string.scan_to_connect), color = textCol) }
                             Spacer(modifier = Modifier.height(8.dp))
-                            Button(onClick = { scannedHost = "127.0.0.1" }, colors = btnColors) { Text("Connect via USB", color = textCol) }
+                            Button(onClick = { scannedHost = "127.0.0.1" }, colors = btnColors) { Text(stringResource(R.string.connect_via_usb), color = textCol) }
                         } else {
-                            Text(if(isStreaming) "Streaming to: $scannedHost" else "Ready to stream to: $scannedHost", color = textCol)
+                            Text(if(isStreaming) stringResource(R.string.streaming_to, scannedHost!!) else stringResource(R.string.ready_to_stream_to, scannedHost!!), color = textCol)
                             Spacer(modifier = Modifier.height(8.dp))
                             Button(
                                 onClick = {
@@ -1200,13 +1220,13 @@ fun MainScreen(onBack: () -> Unit) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (isStreaming) CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text(if (isStreaming) "Stop Stream" else "Start Stream")
+                                Text(if (isStreaming) stringResource(R.string.stop_stream) else stringResource(R.string.start_stream))
                                 }
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             Button(onClick = { 
                                 if (!isStreaming) scannedHost = null 
-                            }, enabled = !isStreaming, colors = btnColors) { Text("Disconnect", color = textCol) }
+                            }, enabled = !isStreaming, colors = btnColors) { Text(stringResource(R.string.disconnect), color = textCol) }
                         }
                     }
                 }
@@ -1218,12 +1238,12 @@ fun MainScreen(onBack: () -> Unit) {
 @Composable
 fun PermissionsScreen(onRequestPermissions: () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("Permissions Required", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-        Text("This app needs Camera and Audio permissions.", modifier = Modifier.padding(16.dp), textAlign = TextAlign.Center)
-        Button(onClick = onRequestPermissions) { Text("Grant Permissions") }
+        Text(stringResource(R.string.permissions_required), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.permissions_desc), modifier = Modifier.padding(16.dp), textAlign = TextAlign.Center)
+        Button(onClick = onRequestPermissions) { Text(stringResource(R.string.grant_permissions)) }
     }
 }

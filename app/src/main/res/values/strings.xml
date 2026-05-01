@@ -110,6 +110,91 @@
     <string name="select_language">Select Language</string>
     <string name="media">Media</string>
     <string name="pause">PAUSE</string>
+    <string name="settings">Settings</string>
+
+    <!-- SETTINGS DIALOG -->
+    <string name="system_settings">System Settings</string>
+    <string name="language">Language</string>
+    <string name="flic_config">Flic Config</string>
+    <string name="activate_trial">Activate 3-Month Trial</string>
+    <string name="rate_review">Rate &amp; Review</string>
+    <string name="download_pc_receiver">Download PC Receiver</string>
+    <string name="download_receiver_desc">Use this link on your PC to download the receiver app:\n\n%1$s</string>
+    <string name="copy_link">Copy Link</string>
+    <string name="link_copied">Link copied to clipboard</string>
+    <string name="direct_download">Download to Phone</string>
+    <string name="audio_sync_title">Audio Sync (Laptop &amp; Phone)</string>
+    <string name="laptop_stream">Laptop Stream</string>
+    <string name="silence_phone">Silence Phone</string>
+    <string name="fx_ducking_vol_label">FX Ducking Volume (Underlying Track)</string>
+    <string name="fx_ducking_speed_label">FX Ducking Speed (ms)</string>
+
+    <!-- MEDIA TAB / STAGECAST LIVE -->
+    <string name="stagecast_live_title">StageCast Live</string>
+    <string name="pro_show_control">PRO SHOW CONTROL</string>
+    <string name="live_camera">LIVE CAMERA</string>
+    <string name="stream_to_pc_desc">Stream to PC/Projector</string>
+    <string name="projector">PROJECTOR</string>
+    <string name="receive_from_camera_desc">Receive from Camera</string>
+    <string name="stage_toolbox">STAGE TOOLBOX</string>
+    <string name="add_camera_cue">ADD CAMERA CUE</string>
+    <string name="add_image_cue">ADD IMAGE CUE</string>
+    <string name="add_video_cue">ADD VIDEO CUE</string>
+    <string name="add_start_cue">Add START Cue (ON)</string>
+    <string name="add_stop_cue">Add STOP Cue (OFF)</string>
+    <string name="connected_projector">CONNECTED PROJECTOR</string>
+    <string name="warning_different_networks">WARNING: Phone and PC are on different networks!</string>
+    <string name="warning_no_network">WARNING: Phone is not connected to a network!</string>
+    <string name="back_to_music_player">Back to Music Player</string>
+    <string name="auto_connected_pc">Auto-Connected to PC (%1$s)!</string>
+    <string name="live">LIVE</string>
+    <string name="stream">STREAM</string>
+    <string name="stage_camera_settings">STAGE CAMERA SETTINGS</string>
+    <string name="camera_id_label">Camera ID:</string>
+    <string name="cam_all">All</string>
+    <string name="cam_label">Cam %1$d</string>
+    <string name="image_rotation_label">Image Rotation:</string>
+    <string name="dual_camera_pip">Dual Camera (PiP)</string>
+    <string name="position_label">Position:</string>
+    <string name="show_frame">Show Frame</string>
+    <string name="stream_quality_label">Stream Quality:</string>
+    <string name="hotspot_active">Hotspot Active!</string>
+    <string name="network_label">Network: %1$s</string>
+    <string name="password_label">Password: %1$s</string>
+    <string name="scan_to_connect_wifi">Scan to connect Wi-Fi</string>
+    <string name="stop_offline_wifi">Stop Offline Wi-Fi</string>
+    <string name="create_phone_wifi_server">Create Phone Wi-Fi Server</string>
+    <string name="scan_to_connect">Scan to Connect</string>
+    <string name="connect_via_usb">Connect via USB</string>
+    <string name="streaming_to">Streaming to: %1$s</string>
+    <string name="ready_to_stream_to">Ready to stream to: %1$s</string>
+    <string name="stop_stream">Stop Stream</string>
+    <string name="start_stream">Start Stream</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="permissions_required">Permissions Required</string>
+    <string name="permissions_desc">This app needs Camera and Audio permissions.</string>
+    <string name="grant_permissions">Grant Permissions</string>
+    <string name="external_presentation_opened">External Presentation Opened...</string>
+    <string name="no_ppt_app_error">No app found to open PowerPoint files. Please install PowerPoint or export as PDF.</string>
+    <string name="hotspot_failed">Hotspot failed! Make sure GPS is ON.</string>
+    <string name="pip_not_supported">Picture in Picture not supported on this device</string>
+    <string name="video_saved_gallery">Video saved to Gallery</string>
+    <string name="connection_failed">Connection Failed</string>
+
+    <!-- PROJECTOR MODE -->
+    <string name="projector_mode">PROJECTOR MODE</string>
+    <string name="in_app_media_receiver">In-App Media Receiver</string>
+    <string name="receiver_ip">RECEIVER IP</string>
+    <string name="connected">CONNECTED</string>
+    <string name="waiting_for_sender">WAITING FOR SENDER...</string>
+    <string name="enter_standby">ENTER STANDBY (BLACK SCREEN)</string>
+    <string name="media_library_slots">MEDIA LIBRARY SLOTS</string>
+    <string name="images_slots">Images (Slots 1-4)</string>
+    <string name="videos_slots">Videos (Slots 1-4)</string>
+    <string name="empty_slot">Empty Slot</string>
+    <string name="slot_label">Slot %1$d</string>
+    <string name="back">Back</string>
+    <string name="qr">QR</string>
 
     <!-- NEW STRINGS -->
     <string name="now">Now</string>
@@ -133,4 +218,16 @@
     <string name="reset_timer">Reset Timer</string>
     <string name="pro_feature_timer">Timer is a Pro feature.</string>
     <string name="buy_pro_for_media_features">Upgrade to Pro to use the Media Remote features!</string>
+    <string name="play_via_network">Play via Network (Laptop)</string>
+    <string name="network_play_desc">Commands laptop to play track by name.</string>
+    <string name="mute_phone_audio">Mute Phone Audio</string>
+    <string name="mute_phone_desc">Silences local phone playback (for network play).</string>
+    <string name="webcam_error">Could not open webcam.</string>
+    <string name="no_saved_tracks_link">No saved tracks to link.</string>
+    <string name="select_sfx_pair">Select SFX to pair</string>
+    <string name="none_unlink">None (Unlink)</string>
+    <string name="remove_track_q">Remove Track?</string>
+    <string name="delete_track_queue_conf">"Delete '%1$s' from the queue?"</string>
+    <string name="removed_track_from_playlist">"Removed track from '%1$s'"</string>
+    <string name="error_removing_track">Error removing track</string>
 </resources>

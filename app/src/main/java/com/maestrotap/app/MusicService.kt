@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.database.ContentObserver
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -113,6 +114,8 @@ class MusicService : LifecycleService() {
     private var hasFiredSfxForCurrentTrack: Boolean = false
     private var currentTrackTitle: String = "No track"
     private var currentTrackUri: Uri? = null
+    private var currentLinkNext = false
+    private var currentLinkDelayMs = 0L
 
     private var fadeDurationMillis: Long = 3000L
     private var volumeAnimator: ValueAnimator? = null
@@ -127,7 +130,7 @@ class MusicService : LifecycleService() {
 
     private var isSwitchArmed = false
     private var isGlobalRunThroughEnabled = false
-    private var lastCameraTargetId: Int = -1 // Track the last camera ID
+    private var lastCameraTargetId: Int = -1 
     private var isFadingIn = false
     private var isFadingOut = false
     private var duckingRunnable: Runnable? = null
@@ -148,6 +151,23 @@ class MusicService : LifecycleService() {
     private var orientationEventListener: OrientationEventListener? = null
     private var currentSensorRotation: Int = Surface.ROTATION_0
 
+    private val volumeObserver = object : ContentObserver(handler) {
+        override fun onChange(selfChange: Boolean) {
+            super.onChange(selfChange)
+            syncMasterVolumeToReceiver()
+        }
+    }
+
+    private fun syncMasterVolumeToReceiver() {
+        val maxVol = audioMgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).toFloat()
+        val curVol = audioMgr.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
+        val ratio = curVol / maxVol
+        val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("network_play_enabled", false)) {
+            sendCameraCommand("SET_MASTER_VOLUME::$ratio")
+        }
+    }
+
     private fun setupOrientationListener() {
         orientationEventListener = object : OrientationEventListener(this) {
             override fun onOrientationChanged(orientation: Int) {
@@ -161,7 +181,6 @@ class MusicService : LifecycleService() {
                 if (rotation != currentSensorRotation) {
                     currentSensorRotation = rotation
                     imageAnalysis.targetRotation = rotation
-                    Log.d(TAG, "Sensor rotation updated: $rotation")
                 }
             }
         }
@@ -171,62 +190,26 @@ class MusicService : LifecycleService() {
     private fun setupCameraProvider() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
-            try {
-                cameraProvider = future.get()
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to get camera provider", e)
-            }
+            try { cameraProvider = future.get() } catch (e: Exception) { Log.e(TAG, "Failed to get camera provider", e) }
         }, ContextCompat.getMainExecutor(this))
-    }
-
-    private var isOnAir = false
-
-    private fun goLive() {
-        if (streamingManager != null && !isOnAir) {
-            Log.d(TAG, "Camera GOING LIVE")
-            isOnAir = true
-            streamingManager?.startRecording()
-        }
-    }
-
-    private fun goIdle() {
-        if (streamingManager != null && isOnAir) {
-            Log.d(TAG, "Camera GOING IDLE (Blackout)")
-            isOnAir = false
-            streamingManager?.stopRecording() // This sends the fade-to-black frames
-        }
     }
 
     private fun startStreamInBackground(host: String): Job {
         return kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
             synchronized(this@MusicService) {
-                if (streamState != StreamState.IDLE) {
-                    Log.w(TAG, "startStreamInBackground called while not in IDLE state ($streamState). Ignoring.")
-                    return@launch // Return from this coroutine, not the function
-                }
+                if (streamState != StreamState.IDLE) return@launch
                 streamState = StreamState.CONNECTING
-                Log.d(TAG, "Stream state -> CONNECTING")
             }
-
-            if (androidx.core.content.ContextCompat.checkSelfPermission(this@MusicService, android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                Log.e(TAG, "Cannot start stream: Camera permission not granted yet.")
-                synchronized(this@MusicService) { streamState = StreamState.IDLE }
-                return@launch
-            }
-
             if (cameraProvider == null) {
-                Log.d(TAG, "cameraProvider is null, setting up and retrying...")
                 setupCameraProvider()
                 handler.postDelayed({ startStreamInBackground(host) }, 500)
                 return@launch
             }
-
             val client = StreamingClient()
             try {
                 client.connect(host, 8888)
                 val manager = StreamingManager(this@MusicService, client)
                 manager.manualRotation = CameraStateStore.manualRotation
-                
                 synchronized(this@MusicService) {
                     streamingManager = manager
                     cameraProvider?.unbindAll()
@@ -236,18 +219,11 @@ class MusicService : LifecycleService() {
                     cameraProvider?.bindToLifecycle(this@MusicService, cameraSelector, imageAnalysis)
                     manager.startRecording()
                     streamState = StreamState.STREAMING
-                    Log.d(TAG, "Stream state -> STREAMING. Connected to $host")
                 }
-                // Call updateForegroundType outside the synchronized block to avoid potential deadlocks
                 updateForegroundType(true)
-
             } catch (e: Exception) {
-                Log.e(TAG, "Background Stream FAILED: Connection or recording start failed", e)
                 client.disconnect()
-                synchronized(this@MusicService) {
-                    streamState = StreamState.IDLE
-                    Log.d(TAG, "Stream state -> IDLE (due to failure)")
-                }
+                synchronized(this@MusicService) { streamState = StreamState.IDLE }
             }
         }
     }
@@ -255,40 +231,21 @@ class MusicService : LifecycleService() {
     private fun stopStreamInBackground(): Job {
         return kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
             synchronized(this@MusicService) {
-                if (streamState == StreamState.IDLE || streamState == StreamState.STOPPING) {
-                    return@launch
-                }
-                Log.d(TAG, "stopStreamInBackground called, state -> STOPPING")
+                if (streamState == StreamState.IDLE || streamState == StreamState.STOPPING) return@launch
                 streamState = StreamState.STOPPING
             }
-
             streamingManager?.stopRecording()
             imageAnalysis.clearAnalyzer()
-            
-            try {
-                cameraProvider?.unbindAll()
-                cameraProvider = null // Explicitly nullify for fresh start
-            } catch (e: Exception) {
-                Log.e(TAG, "Ignoring error during unbindAll in stopStream", e)
-            }
-
+            try { cameraProvider?.unbindAll(); cameraProvider = null } catch (_: Exception) {}
             streamingManager = null
-            
-            synchronized(this@MusicService) {
-                streamState = StreamState.IDLE
-                Log.d(TAG, "Stream state -> IDLE")
-            }
-            
-            // Call updateForegroundType outside the synchronized block to avoid potential deadlocks
+            synchronized(this@MusicService) { streamState = StreamState.IDLE }
             updateForegroundType(false)
         }
     }
 
     private val duckingReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == ACTION_UPDATE_DUCKING_VOL) {
-                loadDuckingSettings()
-            }
+            if (intent?.action == ACTION_UPDATE_DUCKING_VOL) loadDuckingSettings()
         }
     }
 
@@ -296,21 +253,15 @@ class MusicService : LifecycleService() {
         val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
         duckingVolume = prefs.getFloat("ducking_volume", 0.2f)
         duckingSpeedMs = prefs.getInt("ducking_speed_ms", 1200).toLong()
-        Log.d(TAG, "Loaded ducking volume: $duckingVolume, speed: $duckingSpeedMs")
     }
 
     private fun refreshCache() {
         try {
             val all = applicationContext.loadTracks()
             val newCache = java.util.concurrent.ConcurrentHashMap<String, Track>()
-            all.forEach { track ->
-                track?.let { newCache[it.id] = it }
-            }
+            all.forEach { it?.let { newCache[it.id] = it } }
             tracksCache = newCache
-            Log.d(TAG, "Refreshed cache: ${tracksCache.size} tracks")
-        } catch (e: Exception) {
-            Log.e(TAG, "Error refreshing cache", e)
-        }
+        } catch (e: Exception) { Log.e(TAG, "Error refreshing cache", e) }
     }
 
     private val positionUpdater = object : Runnable {
@@ -319,10 +270,9 @@ class MusicService : LifecycleService() {
                 if (it.isPlaying) {
                     try {
                         val currentPosition = it.currentPosition.toLong()
-                        getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).edit()
-                            .putLong("current_playback_pos_ms", currentPosition).apply()
+                        getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).edit().putLong("current_playback_pos_ms", currentPosition).apply()
                         updatePlaybackState(PlaybackStateCompat.STATE_PLAYING)
-                    } catch (e: IllegalStateException) { Log.w(TAG, "Error getting position", e) }
+                    } catch (_: Exception) {}
                 }
                 positionUpdateHandler.postDelayed(this, 500)
             }
@@ -335,42 +285,27 @@ class MusicService : LifecycleService() {
                 currentEndMs?.let { endMs ->
                     if (it.isPlaying && !isFadingOut) {
                         val currentPos = try { it.currentPosition.toLong() } catch (_: Exception) { -1L }
-                        if (currentPos == -1L) return
-                        if (currentPos >= endMs) {
-                            Log.d(TAG, "End trim reached at ${currentPos}ms")
-                            handleTrackCompletion()
-                        } else {
-                            handler.postDelayed(this, (endMs - currentPos).coerceIn(50L, 500L))
-                        }
+                        if (currentPos >= endMs) handleTrackCompletion()
+                        else handler.postDelayed(this, (endMs - currentPos).coerceIn(50L, 500L))
                     }
                 }
             }
         }
     }
 
-    private fun updateCurrentIndexInPrefs() {
-        getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).edit().putInt("current_track_index", currentIndex).apply()
-    }
-
     override fun onCreate() {
         super.onCreate()
-        Log.d(TAG, "onCreate")
         com.maestrotap.app.camera.CameraStateStore.init(this)
         localBroadcastManager = LocalBroadcastManager.getInstance(this)
         audioMgr = getSystemService(AUDIO_SERVICE) as AudioManager
-        refreshCache()
-        loadDuckingSettings()
+        
+        contentResolver.registerContentObserver(android.provider.Settings.System.CONTENT_URI, true, volumeObserver)
+        
+        refreshCache(); loadDuckingSettings()
         registerReceiver(duckingReceiver, android.content.IntentFilter(ACTION_UPDATE_DUCKING_VOL), RECEIVER_EXPORTED)
-        setupMediaSession()
-        createNotificationChannelIfNeeded()
-        
-        // Start as media-only to prevent SecurityException on Android 14
-        updateForegroundType(false)
-        
-        updatePlaybackState(PlaybackStateCompat.STATE_NONE)
-        setupCameraProvider()
-        setupOrientationListener()
-        startNetworkCommandListener()
+        setupMediaSession(); createNotificationChannelIfNeeded()
+        updateForegroundType(false); updatePlaybackState(PlaybackStateCompat.STATE_NONE)
+        setupCameraProvider(); setupOrientationListener(); startNetworkCommandListener()
     }
 
     private var networkListenerSocket: java.net.DatagramSocket? = null
@@ -380,47 +315,25 @@ class MusicService : LifecycleService() {
                 networkListenerSocket = java.net.DatagramSocket(9999)
                 val buffer = ByteArray(1024)
                 val packet = java.net.DatagramPacket(buffer, buffer.size)
-                Log.d(TAG, "Network command listener started on port 9999")
                 while (true) {
                     networkListenerSocket?.receive(packet)
                     val fullMessage = String(packet.data, 0, packet.length).trim()
-                    
                     val parts = fullMessage.split("::")
                     val command = parts[0]
                     val senderId = if (parts.size > 1) parts[1] else null
-                    
-                    val myAndroidId = getAndroidId()
-
-                    // --- IGNORE SELF ---
-                    // If the command was sent from this device, ignore it to prevent loops.
-                    if (senderId != null && senderId == myAndroidId) {
-                        continue
-                    }
-
-                    Log.d(TAG, "Received network command: $command from $senderId")
-                    
-                    // Update local state so UI reacts if open
+                    if (senderId != null && senderId == getAndroidId()) continue
                     com.maestrotap.app.camera.CameraStateStore.sendCommand(command)
-                    
                     val myCamId = com.maestrotap.app.camera.CameraStateStore.cameraId
                     val targetIdSuffix = if (myCamId > 0) "_$myCamId" else ""
-                    val expectedStart = "START_CAMERA$targetIdSuffix"
-                    val expectedStop = "STOP_CAMERA$targetIdSuffix"
-                    
-                    if (command == expectedStart || command == "START_CAMERA") {
-                        // Check state machine before acting
+                    if (command == "START_CAMERA$targetIdSuffix" || command == "START_CAMERA") {
                         if (streamState != StreamState.IDLE) continue
                         val host = com.maestrotap.app.camera.CameraStateStore.scannedHost
-                        if (host != null) {
-                            handler.post { startStreamInBackground(host) }
-                        }
-                    } else if (command == expectedStop || command == "STOP_CAMERA") {
+                        if (host != null) handler.post { startStreamInBackground(host) }
+                    } else if (command == "STOP_CAMERA$targetIdSuffix" || command == "STOP_CAMERA") {
                         handler.post { stopStreamInBackground() }
                     }
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Network listener error", e)
-            }
+            } catch (_: Exception) {}
         }
     }
 
@@ -429,54 +342,30 @@ class MusicService : LifecycleService() {
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() {
                     if (isSwitchArmed) {
-                        Log.d(TAG, "Play received while armed. Firing switch broadcast.")
-                        isSwitchArmed = false
-                        updateSwitchArmedStateInPrefs(false)
+                        isSwitchArmed = false; updateSwitchArmedStateInPrefs(false)
                         sendBroadcast(Intent(ACTION_PERFORM_ARMED_SWITCH).setPackage(packageName))
-                    } else {
-                        playInternal(false)
-                    }
+                    } else playInternal(false)
                 }
                 override fun onPause() {
                     if (currentPairedSfxUri != null && !hasFiredSfxForCurrentTrack) {
-                        Log.d(TAG, "Intercepted Pause: Firing SFX with ducking.")
-                        hasFiredSfxForCurrentTrack = true
-                        duckMusic()
-                        fireSfx(currentPairedSfxUri, 1.0f) {
-                            // After SFX finishes, just unduck. DON'T pause.
-                            unduckMusic()
-                        }
-                        return // DON'T pause yet
+                        hasFiredSfxForCurrentTrack = true; duckMusic()
+                        fireSfx(currentPairedSfxUri, 1.0f) { unduckMusic() }
+                        return
                     }
                     pauseInternal(withFade = true, autoQueue = true)
-                    if (isSwitchArmed) {
-                        isSwitchArmed = false
-                        updateSwitchArmedStateInPrefs(false)
-                        sendBroadcast(Intent(ACTION_DISARM_SWITCH).setPackage(packageName))
-                    }
+                    if (isSwitchArmed) { isSwitchArmed = false; updateSwitchArmedStateInPrefs(false); sendBroadcast(Intent(ACTION_DISARM_SWITCH).setPackage(packageName)) }
                 }
-
                 override fun onStop() = stopInternal()
                 override fun onSkipToNext() = nextInternal(autoStart = true)
                 override fun onSkipToPrevious() = prevInternal(autoStart = true)
                 override fun onSeekTo(pos: Long) = seekInternal(pos)
                 override fun onMediaButtonEvent(mediaButtonIntent: Intent?): Boolean {
-                    val keyEvent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        mediaButtonIntent?.getParcelableExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent::class.java)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        mediaButtonIntent?.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
-                    }
+                    val keyEvent = if (Build.VERSION.SDK_INT >= 33) mediaButtonIntent?.getParcelableExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent::class.java)
+                                   else @Suppress("DEPRECATION") mediaButtonIntent?.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
                     if (keyEvent != null && keyEvent.action == android.view.KeyEvent.ACTION_DOWN && keyEvent.repeatCount == 0) {
                         when (keyEvent.keyCode) {
-                            android.view.KeyEvent.KEYCODE_MEDIA_PLAY,
-                            android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-                            android.view.KeyEvent.KEYCODE_HEADSETHOOK -> {
-                                if (player?.isPlaying == true) {
-                                    if (isSwitchArmed) onPlay() else onPause()
-                                } else {
-                                    onPlay()
-                                }
+                            android.view.KeyEvent.KEYCODE_MEDIA_PLAY, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_HEADSETHOOK -> {
+                                if (player?.isPlaying == true) { if (isSwitchArmed) onPlay() else onPause() } else onPlay()
                                 return true
                             }
                             android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> { onPause(); return true }
@@ -488,11 +377,7 @@ class MusicService : LifecycleService() {
                     return super.onMediaButtonEvent(mediaButtonIntent)
                 }
             })
-            // Initialize playback state to avoid NPE in buildNotification
-            val initialPlaybackState = PlaybackStateCompat.Builder()
-                .setState(PlaybackStateCompat.STATE_NONE, 0, 1.0f)
-                .build()
-            setPlaybackState(initialPlaybackState)
+            setPlaybackState(PlaybackStateCompat.Builder().setState(PlaybackStateCompat.STATE_NONE, 0, 1.0f).build())
             isActive = true
         }
     }
@@ -503,31 +388,18 @@ class MusicService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        Log.d(TAG, "onStartCommand: ${intent?.action}")
         when (intent?.action) {
             Intent.ACTION_MEDIA_BUTTON -> MediaButtonReceiver.handleIntent(session, intent)
-            ACTION_INIT -> {
+            ACTION_INIT -> { 
                 loadInitialSettingsFromPrefs()
                 isSwitchArmed = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).getBoolean("is_switch_armed", false)
                 isGlobalRunThroughEnabled = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).getBoolean("is_global_run_through", false)
+                syncMasterVolumeToReceiver()
             }
-            ACTION_ARM_SWITCH -> {
-                isSwitchArmed = true
-                updateSwitchArmedStateInPrefs(true)
-            }
-            ACTION_DISARM_SWITCH -> {
-                isSwitchArmed = false
-                updateSwitchArmedStateInPrefs(false)
-            }
-            ACTION_SET_FADE_DURATION -> {
-                val newFadeS = intent.getFloatExtra(EXTRA_FADE_SECONDS, 3.0f)
-                fadeDurationMillis = (newFadeS * 1000).toLong().coerceAtLeast(100L)
-                Log.d(TAG, "Fade duration updated to $fadeDurationMillis ms")
-            }
-            ACTION_REFRESH_CACHE -> {
-                refreshCache()
-                loadPropertiesForCurrentIndex()
-            }
+            ACTION_ARM_SWITCH -> { isSwitchArmed = true; updateSwitchArmedStateInPrefs(true) }
+            ACTION_DISARM_SWITCH -> { isSwitchArmed = false; updateSwitchArmedStateInPrefs(false) }
+            ACTION_SET_FADE_DURATION -> { fadeDurationMillis = (intent.getFloatExtra(EXTRA_FADE_SECONDS, 3.0f) * 1000).toLong().coerceAtLeast(100L) }
+            ACTION_REFRESH_CACHE -> { refreshCache(); loadPropertiesForCurrentIndex() }
             ACTION_SET_PLAYLIST -> {
                 isSwitchArmed = false; updateSwitchArmedStateInPrefs(false)
                 intent.getStringExtra(EXTRA_TRACK_IDS)?.let { joined ->
@@ -535,16 +407,11 @@ class MusicService : LifecycleService() {
                     val ids = joined.split(';').map { it.trim() }.filter { it.isNotEmpty() }
                     val prevId = if (currentIndex in playlistTrackIds.indices) playlistTrackIds[currentIndex] else null
                     playlistTrackIds.clear(); playlistTrackIds.addAll(ids)
-                    if (prevId != null) {
-                        val newIdx = playlistTrackIds.indexOf(prevId)
-                        if (newIdx != -1) currentIndex = newIdx else { currentIndex = 0; isPrepared = false }
-                    } else { currentIndex = 0; isPrepared = false }
-                    
-                    if (playlistTrackIds.isNotEmpty()) {
-                        loadPropertiesForCurrentIndex()
-                        if (!isPrepared) { stopInternal(false); prepareIfNeeded() }
-                    } else { currentIndex = -1; stopInternal() }
+                    if (prevId != null) { val newIdx = playlistTrackIds.indexOf(prevId); if (newIdx != -1) currentIndex = newIdx else { currentIndex = 0; isPrepared = false } }
+                    else { currentIndex = 0; isPrepared = false }
                     updateCurrentIndexInPrefs()
+                    if (playlistTrackIds.isNotEmpty()) { loadPropertiesForCurrentIndex(); if (!isPrepared) { stopInternal(false); prepareIfNeeded() } }
+                    else { currentIndex = -1; stopInternal() }
                     updatePlaybackState(if (playlistTrackIds.isEmpty()) PlaybackStateCompat.STATE_STOPPED else PlaybackStateCompat.STATE_PAUSED)
                 }
             }
@@ -552,8 +419,7 @@ class MusicService : LifecycleService() {
                 isSwitchArmed = false; updateSwitchArmedStateInPrefs(false)
                 val index = intent.getIntExtra(EXTRA_INDEX, -1)
                 if (index in playlistTrackIds.indices) {
-                    stopInternal(false); currentIndex = index; isPrepared = false
-                    loadPropertiesForCurrentIndex()
+                    stopInternal(false); currentIndex = index; isPrepared = false; updateCurrentIndexInPrefs(); loadPropertiesForCurrentIndex()
                     if (intent.hasExtra(EXTRA_START_MS)) currentStartMs = intent.getLongExtra(EXTRA_START_MS, 0)
                     if (intent.hasExtra(EXTRA_END_MS)) currentEndMs = intent.getLongExtra(EXTRA_END_MS, -1L).takeIf { it != -1L }
                     if (intent.hasExtra(EXTRA_IS_LOOPING)) currentIsLooping = intent.getBooleanExtra(EXTRA_IS_LOOPING, false)
@@ -561,16 +427,14 @@ class MusicService : LifecycleService() {
                     if (intent.hasExtra(EXTRA_PAUSE_AND_HOLD)) currentPauseAndHold = intent.getBooleanExtra(EXTRA_PAUSE_AND_HOLD, false)
                     if (intent.hasExtra(EXTRA_VOLUME)) currentVolume = intent.getFloatExtra(EXTRA_VOLUME, 1.0f)
                     if (intent.hasExtra(EXTRA_PAIRED_SFX_URI)) currentPairedSfxUri = intent.getStringExtra(EXTRA_PAIRED_SFX_URI)
-                    hasFiredSfxForCurrentTrack = false
-                    playInternal(false); updateCurrentIndexInPrefs()
+                    hasFiredSfxForCurrentTrack = false; playInternal(false)
                 }
             }
             ACTION_PREPARE_INDEX -> {
                 val index = intent.getIntExtra(EXTRA_INDEX, -1)
                 if (index in playlistTrackIds.indices) {
                     if (currentIndex != index || !isPrepared || lastLoadedTrackId != playlistTrackIds[index]) {
-                        stopInternal(false); currentIndex = index; isPrepared = false
-                        loadPropertiesForCurrentIndex()
+                        stopInternal(false); currentIndex = index; isPrepared = false; updateCurrentIndexInPrefs(); loadPropertiesForCurrentIndex()
                         if (intent.hasExtra(EXTRA_START_MS)) currentStartMs = intent.getLongExtra(EXTRA_START_MS, 0)
                         if (intent.hasExtra(EXTRA_END_MS)) currentEndMs = intent.getLongExtra(EXTRA_END_MS, -1L).takeIf { it != -1L }
                         if (intent.hasExtra(EXTRA_IS_LOOPING)) currentIsLooping = intent.getBooleanExtra(EXTRA_IS_LOOPING, false)
@@ -578,9 +442,7 @@ class MusicService : LifecycleService() {
                         if (intent.hasExtra(EXTRA_PAUSE_AND_HOLD)) currentPauseAndHold = intent.getBooleanExtra(EXTRA_PAUSE_AND_HOLD, false)
                         if (intent.hasExtra(EXTRA_VOLUME)) currentVolume = intent.getFloatExtra(EXTRA_VOLUME, 1.0f)
                         if (intent.hasExtra(EXTRA_PAIRED_SFX_URI)) currentPairedSfxUri = intent.getStringExtra(EXTRA_PAIRED_SFX_URI)
-                        hasFiredSfxForCurrentTrack = false
-                        prepareIfNeeded(); updateCurrentIndexInPrefs()
-                        updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+                        hasFiredSfxForCurrentTrack = false; prepareIfNeeded(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
                     }
                 }
             }
@@ -590,109 +452,69 @@ class MusicService : LifecycleService() {
                 if (intent.hasExtra(EXTRA_IS_LOOPING)) currentIsLooping = intent.getBooleanExtra(EXTRA_IS_LOOPING, false)
                 if (intent.hasExtra(EXTRA_RUN_THROUGH)) currentRunThrough = intent.getBooleanExtra(EXTRA_RUN_THROUGH, false)
                 if (intent.hasExtra(EXTRA_PAUSE_AND_HOLD)) currentPauseAndHold = intent.getBooleanExtra(EXTRA_PAUSE_AND_HOLD, false)
-                if (intent.hasExtra(EXTRA_VOLUME)) currentVolume = intent.getFloatExtra(EXTRA_VOLUME, 1.0f)
+                if (intent.hasExtra(EXTRA_VOLUME)) {
+                    currentVolume = intent.getFloatExtra(EXTRA_VOLUME, 1.0f)
+                    val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+                    if (prefs.getBoolean("network_play_enabled", false)) {
+                        sendCameraCommand("SET_VOLUME::${currentVolume}")
+                        syncMasterVolumeToReceiver()
+                    }
+                }
                 player?.let {
                     try { it.isLooping = currentIsLooping && currentEndMs == null } catch (_: Exception) {}
-                    it.setVolume(currentVolume, currentVolume)
+                    val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+                    if (prefs.getBoolean("mute_phone_audio", false)) it.setVolume(0f, 0f) else it.setVolume(currentVolume, currentVolume)
                 }
             }
-            ACTION_PLAY_PAUSE -> {
-                if (isSwitchArmed) {
-                    session.controller.transportControls.play()
-                } else if (session.controller.playbackState.state == PlaybackStateCompat.STATE_PLAYING) {
-                    session.controller.transportControls.pause()
-                } else {
-                    session.controller.transportControls.play()
-                }
-            }
+            ACTION_PLAY_PAUSE -> { if (isSwitchArmed) session.controller.transportControls.play() else if (session.controller.playbackState.state == PlaybackStateCompat.STATE_PLAYING) session.controller.transportControls.pause() else session.controller.transportControls.play() }
             ACTION_PLAY -> session.controller.transportControls.play()
             ACTION_PAUSE -> session.controller.transportControls.pause()
             ACTION_PAUSE_ONLY -> pauseInternal(withFade = true, autoQueue = false)
             ACTION_STOP -> session.controller.transportControls.stop()
             ACTION_NEXT -> session.controller.transportControls.skipToNext()
             ACTION_PREV -> session.controller.transportControls.skipToPrevious()
-            ACTION_SEEK_TO -> {
-                val pos = intent.getLongExtra(EXTRA_POSITION_MS, -1L)
-                if (pos != -1L) seekInternal(pos)
-            }
+            ACTION_SEEK_TO -> { val pos = intent.getLongExtra(EXTRA_POSITION_MS, -1L); if (pos != -1L) seekInternal(pos) }
             ACTION_VOLUME_UP -> adjustVolume(AudioManager.ADJUST_RAISE)
             ACTION_VOLUME_DOWN -> adjustVolume(AudioManager.ADJUST_LOWER)
-            ACTION_FIRE_SFX -> {
-                val uri = intent.getStringExtra(EXTRA_URI_STRING)
-                val vol = intent.getFloatExtra(EXTRA_VOLUME, 1.0f)
-                duckMusic()
-                fireSfx(uri, vol) { unduckMusic() }
-            }
-            ACTION_START_CAMERA_STREAM -> {
-                intent.getStringExtra("extra_host")?.let { host ->
-                    startStreamInBackground(host)
-                }
-            }
-            ACTION_STOP_CAMERA_STREAM -> {
-                stopStreamInBackground()
-            }
-            ACTION_UPDATE_CAMERA_SETTINGS -> {
-                streamingManager?.let {
-                    it.manualRotation = CameraStateStore.manualRotation
-                }
-            }
+            ACTION_FIRE_SFX -> { val uri = intent.getStringExtra(EXTRA_URI_STRING); val vol = intent.getFloatExtra(EXTRA_VOLUME, 1.0f); duckMusic(); fireSfx(uri, vol) { unduckMusic() } }
+            ACTION_START_CAMERA_STREAM -> intent.getStringExtra("extra_host")?.let { startStreamInBackground(it) }
+            ACTION_STOP_CAMERA_STREAM -> stopStreamInBackground()
+            ACTION_UPDATE_CAMERA_SETTINGS -> streamingManager?.let { it.manualRotation = CameraStateStore.manualRotation }
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        orientationEventListener?.disable()
-        unregisterReceiver(duckingReceiver)
-        positionUpdateHandler.removeCallbacks(positionUpdater)
-        handler.removeCallbacksAndMessages(null)
-        volumeAnimator?.cancel()
-        releasePlayer()
-        activeSfxPlayers.forEach { try { it.release() } catch(_: Exception) {} }
-        activeSfxPlayers.clear()
-        session.isActive = false
-        session.release()
-        stopStreamInBackground() // Ensure cleanup on destroy
-        cameraExecutor.shutdown()
+        contentResolver.unregisterContentObserver(volumeObserver)
+        orientationEventListener?.disable(); unregisterReceiver(duckingReceiver)
+        positionUpdateHandler.removeCallbacks(positionUpdater); handler.removeCallbacksAndMessages(null)
+        volumeAnimator?.cancel(); releasePlayer()
+        activeSfxPlayers.forEach { try { it.release() } catch(_: Exception) {} }; activeSfxPlayers.clear()
+        session.isActive = false; session.release(); stopStreamInBackground(); cameraExecutor.shutdown()
     }
 
     private fun resetVolumeState(resetPlayerVolume: Boolean = true) {
-        duckingRunnable?.let { handler.removeCallbacks(it) }
-        duckingRunnable = null
-        currentFadedVolume = -1f
-        volumeAnimator?.cancel()
+        duckingRunnable?.let { handler.removeCallbacks(it) }; duckingRunnable = null; currentFadedVolume = -1f; volumeAnimator?.cancel()
         if (resetPlayerVolume) {
-            player?.setVolume(currentVolume, currentVolume)
+            val p = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+            if (p.getBoolean("mute_phone_audio", false)) player?.setVolume(0f,0f) else player?.setVolume(currentVolume, currentVolume)
         }
     }
 
     private fun startVolumeFade(targetVol: Float, durationMs: Long, onComplete: (() -> Unit)? = null) {
-        volumeAnimator?.cancel() // Cancel any value animators if any
-        duckingRunnable?.let { handler.removeCallbacks(it) }
-
+        volumeAnimator?.cancel(); duckingRunnable?.let { handler.removeCallbacks(it) }
         val startVol = if (currentFadedVolume >= 0f) currentFadedVolume else currentVolume
-        if (durationMs <= 0L) {
-            currentFadedVolume = targetVol
-            try { player?.setVolume(targetVol, targetVol) } catch (_: Exception) {}
-            onComplete?.invoke()
-            return
-        }
-
+        if (durationMs <= 0L) { currentFadedVolume = targetVol; try { player?.setVolume(targetVol, targetVol) } catch (_: Exception) {}; onComplete?.invoke(); return }
         val startTime = android.os.SystemClock.elapsedRealtime()
-        
         duckingRunnable = object : Runnable {
             override fun run() {
                 val elapsed = android.os.SystemClock.elapsedRealtime() - startTime
                 val fraction = (elapsed.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                
                 currentFadedVolume = startVol + (targetVol - startVol) * fraction
-                try { player?.setVolume(currentFadedVolume, currentFadedVolume) } catch (_: Exception) {}
-                
-                if (fraction < 1f) {
-                    handler.postDelayed(this, 16L) // ~60fps update rate
-                } else {
-                    onComplete?.invoke()
-                }
+                val p = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+                if (!p.getBoolean("mute_phone_audio", false)) { try { player?.setVolume(currentFadedVolume, currentFadedVolume) } catch (_: Exception) {} }
+                if (fraction < 1f) handler.postDelayed(this, 16L) else onComplete?.invoke()
             }
         }
         handler.post(duckingRunnable!!)
@@ -700,37 +522,20 @@ class MusicService : LifecycleService() {
 
     private fun duckMusic() {
         if (player?.isPlaying == true) {
-            val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
-            val currentDuckingVol = prefs.getFloat("ducking_volume", 0.2f)
-            val currentDuckingSpeedMs = prefs.getInt("ducking_speed_ms", 1200).toLong()
-
-            val targetVol = currentVolume * currentDuckingVol
-            Log.d(TAG, "Ducking music to $targetVol over ${currentDuckingSpeedMs}ms")
-            
-            startVolumeFade(targetVol, currentDuckingSpeedMs)
+            val p = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+            startVolumeFade(currentVolume * p.getFloat("ducking_volume", 0.2f), p.getInt("ducking_speed_ms", 1200).toLong())
         }
     }
 
     private fun unduckMusic(onComplete: (() -> Unit)? = null) {
-        if (player?.isPlaying == true) {
-            Log.d(TAG, "Unducking music back to $currentVolume")
-            startVolumeFade(currentVolume, 3000L) {
-                currentFadedVolume = -1f
-                onComplete?.invoke()
-            }
-        } else {
-            currentFadedVolume = -1f
-            onComplete?.invoke()
-        }
+        if (player?.isPlaying == true) startVolumeFade(currentVolume, 3000L) { currentFadedVolume = -1f; onComplete?.invoke() }
+        else { currentFadedVolume = -1f; onComplete?.invoke() }
     }
 
     private fun ensurePlayer(): Boolean {
         if (player == null) {
             player = MediaPlayer().apply {
-                setAudioAttributes(AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build())
+                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
                 setOnCompletionListener { handleTrackCompletion() }
                 setOnErrorListener { _, _, _ -> updatePlaybackState(PlaybackStateCompat.STATE_ERROR); true }
             }
@@ -739,302 +544,70 @@ class MusicService : LifecycleService() {
     }
 
     private fun handleTrackCompletion() {
-        handler.removeCallbacks(endTrimChecker)
-        hasFiredSfxForCurrentTrack = false // Reset for next loop/track
-        if (currentIsLooping && currentEndMs == null) {
-            if(currentRunThrough || isGlobalRunThroughEnabled) nextInternal(true) else { player?.seekTo(currentStartMs.toInt()); player?.start(); scheduleEndTrimCheck() }
-        } else if (currentIsLooping && currentEndMs != null) {
-            if(currentRunThrough || isGlobalRunThroughEnabled) nextInternal(true) else { player?.seekTo(currentStartMs.toInt()); player?.start(); scheduleEndTrimCheck() }
-        } else nextInternal(currentRunThrough || isGlobalRunThroughEnabled)
+        handler.removeCallbacks(endTrimChecker); hasFiredSfxForCurrentTrack = false
+        if (currentIsLooping) { player?.seekTo(currentStartMs.toInt()); player?.start(); scheduleEndTrimCheck() }
+        else nextInternal(currentRunThrough || isGlobalRunThroughEnabled)
     }
 
     private fun prepareIfNeeded(): Boolean {
         if (playlistTrackIds.isEmpty()) return false
-        currentIndex = currentIndex.coerceIn(playlistTrackIds.indices)
-        val trackId = playlistTrackIds[currentIndex]
+        val trackId = playlistTrackIds[currentIndex.coerceIn(playlistTrackIds.indices)]
         val uri = currentTrackUri ?: return false
-        
-        // --- MEDIA CUE HANDLING ---
-        if (uri.scheme == "maestrotap") {
-            Log.d(TAG, "prepareIfNeeded: Skip MediaPlayer for media cue track")
-            isPrepared = true
-            lastLoadedTrackId = trackId
-            updateMetadataFor(trackId)
-            updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
-            return true
-        }
-
+        if (uri.scheme == "maestrotap") { isPrepared = true; lastLoadedTrackId = trackId; updateMetadataFor(trackId); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED); return true }
         ensurePlayer(); val p = player ?: return false
         if (isPrepared && lastLoadedTrackId == trackId) {
-            p.setVolume(currentVolume, currentVolume)
+            val pr = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+            if (pr.getBoolean("mute_phone_audio", false)) p.setVolume(0f,0f) else p.setVolume(currentVolume, currentVolume)
             return true
         }
         return try {
             p.reset(); p.setDataSource(applicationContext, uri); p.prepare()
-            isPrepared = true; lastLoadedTrackId = trackId; updateMetadataFor(trackId)
-            p.seekTo(currentStartMs.toInt())
-            p.setVolume(currentVolume, currentVolume)
-            
+            isPrepared = true; lastLoadedTrackId = trackId; updateMetadataFor(trackId); p.seekTo(currentStartMs.toInt())
+            val pr = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+            if (pr.getBoolean("mute_phone_audio", false)) p.setVolume(0f,0f) else p.setVolume(currentVolume, currentVolume)
             updatePlaybackState(PlaybackStateCompat.STATE_PAUSED); true
-        } catch (e: Exception) {
-            Log.e(TAG, "prepareIfNeeded: Failed to load real track", e)
-            isPrepared = false; updatePlaybackState(PlaybackStateCompat.STATE_ERROR); false
-        }
+        } catch (_: Exception) { isPrepared = false; updatePlaybackState(PlaybackStateCompat.STATE_ERROR); false }
     }
 
     private fun scheduleEndTrimCheck() {
         if (currentTrackUri?.scheme == "maestrotap") return
         handler.removeCallbacks(endTrimChecker)
         currentEndMs?.let { endMs ->
-            player?.let {
-                if (it.isPlaying) {
-                    val cur = try { it.currentPosition.toLong() } catch (_: Exception) { -1L }
-                    if (cur == -1L || cur >= endMs) return
-                    handler.postDelayed(endTrimChecker, (endMs - cur).coerceIn(50L, 1000L))
-                }
-            }
+            player?.let { if (it.isPlaying) { val cur = try { it.currentPosition.toLong() } catch (_: Exception) { -1L }; if (cur >= 0 && cur < endMs) handler.postDelayed(endTrimChecker, (endMs - cur).coerceIn(50L, 1000L)) } }
         }
     }
 
-    private fun updateMetadataFor(trackId: String) {
-        session.setMetadata(MediaMetadataCompat.Builder().putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTrackTitle).build())
-    }
-
+    private fun updateMetadataFor(trackId: String) { session.setMetadata(MediaMetadataCompat.Builder().putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTrackTitle).build()) }
     private fun requestFocus(): Boolean {
-        return if (Build.VERSION.SDK_INT >= 26) {
-            val afr = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setOnAudioFocusChangeListener {}.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()).build()
-            focusReq = afr; audioMgr.requestAudioFocus(afr) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        } else { @Suppress("DEPRECATION") (audioMgr.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) }
+        return if (Build.VERSION.SDK_INT >= 26) { val afr = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setOnAudioFocusChangeListener {}.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()).build(); focusReq = afr; audioMgr.requestAudioFocus(afr) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED }
+        else { @Suppress("DEPRECATION") (audioMgr.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) }
     }
-
-    private fun getAndroidId(): String {
-        return android.provider.Settings.Secure.getString(applicationContext.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
-    }
+    private fun getAndroidId(): String = android.provider.Settings.Secure.getString(applicationContext.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
 
     private fun sendCameraCommand(command: String, targetId: Int = 0) {
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             val finalCommand = if (targetId > 0) "${command}_$targetId" else command
-            val androidId = getAndroidId()
-            val message = "$finalCommand::$androidId"
-
-            // 1. Notify the local app UI directly (instant)
+            val message = "$finalCommand::${getAndroidId()}"
             com.maestrotap.app.camera.CameraStateStore.sendCommand(finalCommand)
-
             var socket: java.net.DatagramSocket? = null
             try {
-                socket = java.net.DatagramSocket()
-                socket.broadcast = true
-                val data = message.toByteArray()
-
-                // 2. Send broadcast to the local network on port 9999
-                val address = java.net.InetAddress.getByName("255.255.255.255")
-                val packet = java.net.DatagramPacket(data, data.size, address, 9999)
-                socket.send(packet)
-                
-                // 3. Send targeted packet directly to the PC Receiver
-                val targetHost = com.maestrotap.app.camera.CameraStateStore.scannedHost
-                if (targetHost != null && targetHost != "127.0.0.1") {
-                    try {
-                        val tcpSocket = java.net.Socket()
-                        tcpSocket.connect(java.net.InetSocketAddress(targetHost, 9999), 500)
-                        tcpSocket.getOutputStream().write(data)
-                        tcpSocket.close()
-                    } catch (e: Exception) {
-                        // Fallback to UDP
-                        val targetedPacket = java.net.DatagramPacket(data, data.size, java.net.InetAddress.getByName(targetHost), 9999)
-                        socket.send(targetedPacket)
-                    }
+                socket = java.net.DatagramSocket(); socket.broadcast = true; val data = message.toByteArray()
+                socket.send(java.net.DatagramPacket(data, data.size, java.net.InetAddress.getByName("255.255.255.255"), 9999))
+                val host = com.maestrotap.app.camera.CameraStateStore.scannedHost
+                if (host != null && host != "127.0.0.1") {
+                    try { val tcp = java.net.Socket(); tcp.connect(java.net.InetSocketAddress(host, 10000), 500); tcp.getOutputStream().write(data); tcp.close() }
+                    catch (_: Exception) { socket.send(java.net.DatagramPacket(data, data.size, java.net.InetAddress.getByName(host), 9999)) }
                 }
-                Log.d(TAG, "Sent camera command: $finalCommand")
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to send camera command", e)
-            } finally {
-                socket?.close()
-            }
+            } catch (_: Exception) {} finally { socket?.close() }
         }
     }
 
     private fun executeMediaCue(uri: Uri) {
-        Log.d(TAG, "Executing media cue: $uri")
-        val host = uri.host ?: return 
-        val pathSegments = uri.pathSegments 
-        if (pathSegments.size < 2) return
-
-        val action = pathSegments[0].uppercase() 
-        val targetId = pathSegments[1].toIntOrNull() ?: 0
-        val commandBase = "${action}_${host.uppercase()}" 
-        
-        if (host == "camera") {
-            if (action == "START") {
-                // Always send a general stop command first to ensure any active camera is stopped.
-                sendCameraCommand("STOP_CAMERA", 0) // TargetId 0 means stop all
-                // Then, send the start command for the specific camera.
-                // A short delay is necessary to allow the stop command to propagate and previous stream to terminate.
-                handler.postDelayed({ sendCameraCommand("START_CAMERA", targetId) }, 1000) 
-                lastCameraTargetId = targetId // Keep track of which camera is now intended to be active
-            } else { // action == "STOP"
-                sendCameraCommand("STOP_CAMERA", targetId)
-                if (targetId == 0 || targetId == lastCameraTargetId) lastCameraTargetId = -1
-            }
-        } else {
-            sendCameraCommand(commandBase, targetId)
-        }
+        val host = uri.host ?: return; val paths = uri.pathSegments; if (paths.size < 2) return
+        val action = paths[0].uppercase(); val tid = paths[1].toIntOrNull() ?: 0
+        if (host == "camera") { if (action == "START") { sendCameraCommand("STOP_CAMERA", 0); handler.postDelayed({ sendCameraCommand("START_CAMERA", tid) }, 1000); lastCameraTargetId = tid } else { sendCameraCommand("STOP_CAMERA", tid); if (tid == 0 || tid == lastCameraTargetId) lastCameraTargetId = -1 } }
+        else sendCameraCommand("${action}_${host.uppercase()}", tid)
     }
-
-    private fun playInternal(withFade: Boolean) {
-        if (!prepareIfNeeded() || !requestFocus()) return
-        
-        volumeAnimator?.cancel()
-        isFadingOut = false
-
-        val uri = currentTrackUri
-        if (uri?.scheme == "maestrotap") {
-            // Execute the cue immediately
-            executeMediaCue(uri)
-            
-            // Auto advance or pause
-            if (currentLinkNext) {
-                // If linkNext is enabled, advance and play the next track.
-                // Apply linkDelayMs if set.
-                if (currentLinkDelayMs > 0) {
-                    Log.d(TAG, "Delaying linked track by ${currentLinkDelayMs}ms")
-                    handler.postDelayed({ nextInternal(true) }, currentLinkDelayMs)
-                } else {
-                    nextInternal(true)
-                }
-            } else if (currentRunThrough || isGlobalRunThroughEnabled) {
-                nextInternal(true)
-            } else {
-                nextInternal(false)
-            }
-            return
-        }
-        
-        player?.let {
-            if (currentFadedVolume < 0f) {
-                it.setVolume(currentVolume, currentVolume)
-            }
-            it.start()
-            updatePlaybackState(PlaybackStateCompat.STATE_PLAYING)
-            scheduleEndTrimCheck()
-            positionUpdateHandler.removeCallbacks(positionUpdater); positionUpdateHandler.post(positionUpdater)
-        }
-    }
-
-    private fun pauseInternal(withFade: Boolean, autoQueue: Boolean) {
-        handler.removeCallbacks(endTrimChecker); positionUpdateHandler.removeCallbacks(positionUpdater)
-        
-        val shouldAutoQueue = autoQueue && !currentPauseAndHold
-        player?.let {
-            if (it.isPlaying) {
-                if (withFade && fadeDurationMillis > 100) {
-                    startFadeOut {
-                        // Guard the pause call just in case the player stopped/reset while the animation was running or being cancelled
-                        try {
-                            if (it.isPlaying) {
-                                it.pause()
-                            }
-                        } catch (_: IllegalStateException) {} 
-                        
-                        updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
-                        currentFadedVolume = -1f // Reset state for NEXT play, but do NOT set player volume here to avoid pops
-                        if (shouldAutoQueue && !(currentRunThrough || isGlobalRunThroughEnabled) && playlistTrackIds.size > 1) nextInternal(false)
-                    }
-                } else {
-                    try {
-                        if (it.isPlaying) {
-                            it.pause()
-                        }
-                    } catch (_: IllegalStateException) {}
-                    
-                    updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
-                    currentFadedVolume = -1f // Reset state for NEXT play, but do NOT set player volume here to avoid pops
-                    if (shouldAutoQueue && !(currentRunThrough || isGlobalRunThroughEnabled) && playlistTrackIds.size > 1) nextInternal(false)
-                }
-            }
-        }
-    }
-
-    private fun stopInternal(stopCamera: Boolean = true) {
-        handler.removeCallbacks(endTrimChecker); positionUpdateHandler.removeCallbacks(positionUpdater)
-        
-        if (stopCamera) {
-            // --- AUTO-STOP CAMERA ON STOP ---
-            stopStreamInBackground()
-            sendCameraCommand("STOP_CAMERA", 0)
-            lastCameraTargetId = -1
-        }
-
-        try { player?.let { if (it.isPlaying || isPrepared) it.stop() } } catch (_: Exception) {}
-        activeSfxPlayers.forEach { try { it.stop(); it.release() } catch(_: Exception) {} }
-        activeSfxPlayers.clear()
-        
-        // Remove resetVolumeState() here as it can cause pops/crackles
-        // The volume will be set correctly when the next track's properties are loaded
-        
-        isPrepared = false; updatePlaybackState(PlaybackStateCompat.STATE_STOPPED)
-        if (stopCamera) {
-            stopStreamInBackground()
-        }
-    }
-
-    private fun seekInternal(pos: Long) {
-        player?.let {
-            it.seekTo(pos.toInt())
-            if (it.isPlaying) scheduleEndTrimCheck()
-        }
-    }
-
-    private fun startFadeOut(onFadeComplete: () -> Unit) {
-        volumeAnimator?.cancel()
-        isFadingOut = true
-        player?.let {
-            val startVolForFadeOut = if (currentFadedVolume >= 0f) currentFadedVolume else currentVolume
-            volumeAnimator = ValueAnimator.ofFloat(startVolForFadeOut, 0.0f).apply {
-                duration = fadeDurationMillis; interpolator = LinearInterpolator()
-                addUpdateListener { anim -> 
-                    try { 
-                        val v = anim.animatedValue as Float
-                        currentFadedVolume = v
-                        it.setVolume(v, v) 
-                    } catch (_: Exception) {} 
-                }
-                addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(a: android.animation.Animator) { isFadingOut = false; onFadeComplete() }
-                })
-            }
-            volumeAnimator?.start()
-        }
-    }
-
-    private fun nextInternal(autoStart: Boolean) {
-        if (playlistTrackIds.isEmpty()) return
-        if (!advanceIndex(1)) { stopInternal(true); return }
-        releasePlayer(); loadPropertiesForCurrentIndex()
-        resetVolumeState()
-        if (autoStart) {
-            playInternal(false)
-        } else {
-            prepareIfNeeded()
-            updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
-        }
-    }
-
-    private fun prevInternal(autoStart: Boolean) {
-        if (playlistTrackIds.isEmpty()) return
-        if (!advanceIndex(-1)) { stopInternal(true); return }
-        releasePlayer(); loadPropertiesForCurrentIndex()
-        resetVolumeState()
-        if (autoStart) {
-            playInternal(false)
-        } else {
-            prepareIfNeeded()
-            updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
-        }
-    }
-
-    private var currentLinkNext = false
-    private var currentLinkDelayMs = 0L
 
     private fun loadPropertiesForCurrentIndex() {
         if (currentIndex in playlistTrackIds.indices) {
@@ -1049,149 +622,140 @@ class MusicService : LifecycleService() {
                 currentLinkDelayMs = trackData.linkDelayMs
                 hasFiredSfxForCurrentTrack = false
             } else {
-                Log.w(TAG, "loadPropertiesForCurrentIndex: No data found for track $trackId. Resetting state.")
-                currentTrackUri = null
-                currentTrackTitle = "Missing Track"
-                currentStartMs = 0L
-                currentEndMs = null
-                currentLinkNext = false
-                currentLinkDelayMs = 0L
-                isPrepared = false
+                currentTrackUri = null; currentTrackTitle = "Missing Track"; currentStartMs = 0L; currentEndMs = null; currentLinkNext = false; currentLinkDelayMs = 0L; isPrepared = false
             }
         }
     }
 
-    private fun loadInitialSettingsFromPrefs() {
-        val p = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
-        fadeDurationMillis = (p.getFloat("fade_duration_s", 3.0f) * 1000).toLong().coerceAtLeast(100L)
-        loadPropertiesForCurrentIndex()
-    }
+    private fun updateCurrentIndexInPrefs() { getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).edit().putInt("current_track_index", currentIndex).apply() }
 
-    private fun advanceIndex(delta: Int): Boolean {
-        val next = currentIndex + delta
-        return if (next in playlistTrackIds.indices) { currentIndex = next; updateCurrentIndexInPrefs(); true } else false
-    }
-
-    private fun releasePlayer() {
-        try {
-            player?.let {
-                if (it.isPlaying) it.stop()
-                it.release()
-            }
-        } catch (_: Exception) {}
-        player = null; isPrepared = false; lastLoadedTrackId = null
-    }
-
-    private fun updatePlaybackState(state: Int) {
-        val stateName = when(state) {
-            PlaybackStateCompat.STATE_PLAYING -> "PLAYING"
-            PlaybackStateCompat.STATE_PAUSED -> "PAUSED"
-            PlaybackStateCompat.STATE_STOPPED -> "STOPPED"
-            PlaybackStateCompat.STATE_ERROR -> "ERROR"
-            else -> "STATE_$state"
+    private fun playInternal(withFade: Boolean) {
+        if (!prepareIfNeeded() || !requestFocus()) return
+        volumeAnimator?.cancel(); isFadingOut = false
+        val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("network_play_enabled", false) && currentTrackTitle != null && currentTrackUri?.scheme != "maestrotap") {
+            syncMasterVolumeToReceiver()
+            sendCameraCommand("SET_VOLUME::${currentVolume}")
+            sendCameraCommand("PLAY_AUDIO::$currentTrackTitle")
         }
-        Log.d(TAG, "updatePlaybackState: $stateName")
+        if (currentTrackUri?.scheme == "maestrotap") { executeMediaCue(currentTrackUri!!); if (currentLinkNext) { if (currentLinkDelayMs > 0) handler.postDelayed({ nextInternal(true) }, currentLinkDelayMs) else nextInternal(true) } else if (currentRunThrough || isGlobalRunThroughEnabled) nextInternal(true) else nextInternal(false); return }
+        player?.let { if (prefs.getBoolean("mute_phone_audio", false)) it.setVolume(0f, 0f) else if (currentFadedVolume < 0f) it.setVolume(currentVolume, currentVolume); it.start(); updatePlaybackState(PlaybackStateCompat.STATE_PLAYING); scheduleEndTrimCheck(); positionUpdateHandler.removeCallbacks(positionUpdater); positionUpdateHandler.post(positionUpdater) }
+    }
 
-        val actions = PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_STOP or PlaybackStateCompat.ACTION_SKIP_TO_NEXT or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SEEK_TO
-        session.setPlaybackState(PlaybackStateCompat.Builder().setActions(actions).setState(state, player?.currentPosition?.toLong() ?: 0L, 1.0f).build())
-        val intent = Intent(ACTION_PLAYBACK_STATE_CHANGED)
-            .putExtra(EXTRA_PLAYBACK_STATE, state)
-            .putExtra("extra_track_title", currentTrackTitle)
-            .putExtra("extra_track_id", lastLoadedTrackId)
-        localBroadcastManager.sendBroadcast(intent)
-        getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).edit().putInt("current_playback_state", state).apply()
+    private fun pauseInternal(withFade: Boolean, autoQueue: Boolean) {
+        handler.removeCallbacks(endTrimChecker); positionUpdateHandler.removeCallbacks(positionUpdater)
+        val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
         
-        // Ensure notification is up to date and service stays in foreground if not stopped
-        if (state != PlaybackStateCompat.STATE_STOPPED && state != PlaybackStateCompat.STATE_NONE) {
-            updateForegroundType(streamState == StreamState.STREAMING)
-        }
-    }
-
-    private fun updateForegroundType(isCameraActive: Boolean) {
-        val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val hasCameraPerm = ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            
-            // Only request CAMERA type if camera is actually streaming AND we have the permission.
-            // This prevents SecurityException on startup when targetSdk is 34/35.
-            var type = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            if (isCameraActive && hasCameraPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                type = type or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+        val fading = withFade && fadeDurationMillis > 100
+        
+        if (prefs.getBoolean("network_play_enabled", false)) {
+            if (!fading) {
+                sendCameraCommand("PAUSE_AUDIO")
             }
-
-            try {
-                startForeground(NOTIF_ID, notification, type)
-                Log.d(TAG, "Foreground service started with type: $type (cameraActive=$isCameraActive, hasPerm=$hasCameraPerm)")
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to start foreground with type $type, falling back to mediaPlayback", e)
-                try {
-                    startForeground(NOTIF_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-                } catch (e2: Exception) {
-                    Log.e(TAG, "Total failure to start foreground service", e2)
+            // If fading, startFadeOut will send FADE_OUT_AUDIO
+        }
+        
+        val shouldAutoQueue = autoQueue && !currentPauseAndHold
+        player?.let { p ->
+            if (p.isPlaying) {
+                if (fading) {
+                    startFadeOut {
+                        try { p.pause() } catch (_: Exception) {}
+                        updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+                        currentFadedVolume = -1f
+                        if (shouldAutoQueue && !(currentRunThrough || isGlobalRunThroughEnabled) && playlistTrackIds.size > 1) {
+                            nextInternal(false)
+                        }
+                    }
+                } else {
+                    try { p.pause() } catch (_: Exception) {}
+                    updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+                    currentFadedVolume = -1f
+                    if (shouldAutoQueue && !(currentRunThrough || isGlobalRunThroughEnabled) && playlistTrackIds.size > 1) {
+                        nextInternal(false)
+                    }
                 }
             }
-        } else {
-            startForeground(NOTIF_ID, notification)
         }
+    }
+
+    private fun stopInternal(stopCamera: Boolean = true) {
+        handler.removeCallbacks(endTrimChecker); positionUpdateHandler.removeCallbacks(positionUpdater)
+        if (getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).getBoolean("network_play_enabled", false)) sendCameraCommand("STOP_AUDIO")
+        if (stopCamera) { stopStreamInBackground(); sendCameraCommand("STOP_CAMERA", 0); lastCameraTargetId = -1 }
+        try { player?.let { if (it.isPlaying || isPrepared) it.stop() } } catch (_: Exception) {}
+        activeSfxPlayers.forEach { try { it.stop(); it.release() } catch(_: Exception) {} }; activeSfxPlayers.clear()
+        isPrepared = false; updatePlaybackState(PlaybackStateCompat.STATE_STOPPED); if (stopCamera) stopStreamInBackground()
+    }
+
+    private fun seekInternal(pos: Long) {
+        player?.let {
+            it.seekTo(pos.toInt())
+            if (it.isPlaying) scheduleEndTrimCheck()
+        }
+        val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("network_play_enabled", false)) {
+            sendCameraCommand("SEEK_AUDIO::${pos / 1000.0f}")
+            if (player?.isPlaying == false) {
+                sendCameraCommand("PAUSE_AUDIO::INSTANT")
+            }
+        }
+    }
+
+    private fun startFadeOut(onFadeComplete: () -> Unit) {
+        volumeAnimator?.cancel(); isFadingOut = true
+        val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("network_play_enabled", false)) sendCameraCommand("FADE_OUT_AUDIO::${fadeDurationMillis/1000.0f}")
+        player?.let {
+            val start = if (currentFadedVolume >= 0f) currentFadedVolume else currentVolume
+            volumeAnimator = ValueAnimator.ofFloat(start, 0f).apply { duration = fadeDurationMillis; interpolator = LinearInterpolator(); addUpdateListener { try { val v = it.animatedValue as Float; currentFadedVolume = v; if (!prefs.getBoolean("mute_phone_audio", false)) player?.setVolume(v, v) } catch (_: Exception) {} }; addListener(object : android.animation.AnimatorListenerAdapter() { override fun onAnimationEnd(a: android.animation.Animator) { isFadingOut = false; onFadeComplete() } }) }
+            volumeAnimator?.start()
+        }
+    }
+
+    private fun nextInternal(autoStart: Boolean) { if (playlistTrackIds.isEmpty()) return; if (!advanceIndex(1)) { stopInternal(true); return }; releasePlayer(); loadPropertiesForCurrentIndex(); resetVolumeState(); if (autoStart) playInternal(false) else { prepareIfNeeded(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED) } }
+    private fun prevInternal(autoStart: Boolean) { if (playlistTrackIds.isEmpty()) return; if (!advanceIndex(-1)) { stopInternal(true); return }; releasePlayer(); loadPropertiesForCurrentIndex(); resetVolumeState(); if (autoStart) playInternal(false) else { prepareIfNeeded(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED) } }
+    private fun loadInitialSettingsFromPrefs() { val p = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE); fadeDurationMillis = (p.getFloat("fade_duration_s", 3.0f) * 1000).toLong().coerceAtLeast(100L); loadPropertiesForCurrentIndex() }
+    private fun advanceIndex(delta: Int): Boolean { val n = currentIndex + delta; return if (n in playlistTrackIds.indices) { currentIndex = n; updateCurrentIndexInPrefs(); true } else false }
+    private fun releasePlayer() { try { player?.let { if (it.isPlaying) it.stop(); it.release() } } catch (_: Exception) {}; player = null; isPrepared = false; lastLoadedTrackId = null }
+    private fun updatePlaybackState(state: Int) {
+        val actions = PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_STOP or PlaybackStateCompat.ACTION_SKIP_TO_NEXT or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SEEK_TO
+        session.setPlaybackState(PlaybackStateCompat.Builder().setActions(actions).setState(state, player?.currentPosition?.toLong() ?: 0L, 1.0f).build())
+        localBroadcastManager.sendBroadcast(Intent(ACTION_PLAYBACK_STATE_CHANGED).putExtra(EXTRA_PLAYBACK_STATE, state).putExtra("extra_track_title", currentTrackTitle).putExtra("extra_track_id", lastLoadedTrackId))
+        getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).edit().putInt("current_playback_state", state).apply()
+        if (state != PlaybackStateCompat.STATE_STOPPED && state != PlaybackStateCompat.STATE_NONE) updateForegroundType(streamState == StreamState.STREAMING)
+    }
+
+    private fun updateForegroundType(active: Boolean) {
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= 26) {
+            val hasCam = ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            var type = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            if (active && hasCam && Build.VERSION.SDK_INT >= 34) type = type or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            try { startForeground(NOTIF_ID, notification, type) } catch (_: Exception) { try { startForeground(NOTIF_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) } catch (_: Exception) {} }
+        } else startForeground(NOTIF_ID, notification)
     }
 
     private fun buildNotification(): Notification {
-        val state = session.controller.playbackState
-        val isPlaying = state != null && state.state == PlaybackStateCompat.STATE_PLAYING
-        val playI = R.drawable.ic_play_notif; val pauseI = R.drawable.ic_pause_notif
-        val ppA = NotificationCompat.Action(if (isPlaying) pauseI else playI, if (isPlaying) "Pause" else "Play", MediaButtonReceiver.buildMediaButtonPendingIntent(this, PlaybackStateCompat.ACTION_PLAY_PAUSE))
-        return NotificationCompat.Builder(this, NOTIF_CHANNEL_ID).setContentTitle("Maestro Tap").setContentText(currentTrackTitle).setSmallIcon(R.mipmap.ic_launcher).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .addAction(ppA).setStyle(androidx.media.app.NotificationCompat.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0)).setOngoing(isPlaying).build()
+        val isP = session.controller.playbackState?.state == PlaybackStateCompat.STATE_PLAYING
+        val ppA = NotificationCompat.Action(if (isP) R.drawable.ic_pause_notif else R.drawable.ic_play_notif, if (isP) "Pause" else "Play", MediaButtonReceiver.buildMediaButtonPendingIntent(this, PlaybackStateCompat.ACTION_PLAY_PAUSE))
+        return NotificationCompat.Builder(this, NOTIF_CHANNEL_ID).setContentTitle("Maestro Tap").setContentText(currentTrackTitle).setSmallIcon(R.mipmap.ic_launcher).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).addAction(ppA).setStyle(androidx.media.app.NotificationCompat.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0)).setOngoing(isP).build()
     }
 
-    private fun createNotificationChannelIfNeeded() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-            if (nm.getNotificationChannel(NOTIF_CHANNEL_ID) == null) nm.createNotificationChannel(NotificationChannel(NOTIF_CHANNEL_ID, "MaestroTap Playback", NotificationManager.IMPORTANCE_LOW))
-        }
-    }
+    private fun createNotificationChannelIfNeeded() { if (Build.VERSION.SDK_INT >= 26) { val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager; if (nm.getNotificationChannel(NOTIF_CHANNEL_ID) == null) nm.createNotificationChannel(NotificationChannel(NOTIF_CHANNEL_ID, "MaestroTap Playback", NotificationManager.IMPORTANCE_LOW)) } }
 
-    private fun fireSfx(uriStr: String?, vol: Float, onComplete: (() -> Unit)? = null) {
-        if (uriStr == null) {
-            onComplete?.invoke()
-            return
-        }
-        Log.d(TAG, "fireSfx: $uriStr")
+    private fun fireSfx(uri: String?, vol: Float, onC: (() -> Unit)? = null) {
+        if (uri == null) { onC?.invoke(); return }
+        val pr = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+        if (pr.getBoolean("network_play_enabled", false)) sendCameraCommand("PLAY_SFX::${getUriLabel(Uri.parse(uri))}")
         try {
-            val sfxPlayer = MediaPlayer().apply {
-                setAudioAttributes(AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build())
-                setDataSource(applicationContext, Uri.parse(uriStr))
-                setVolume(vol, vol)
-                setLooping(false)
-                setOnPreparedListener { 
-                    Log.d(TAG, "SFX Prepared, starting")
-                    it.start() 
-                }
-                setOnCompletionListener { 
-                    Log.d(TAG, "SFX Completed")
-                    activeSfxPlayers.remove(it)
-                    it.release()
-                    onComplete?.invoke()
-                }
-                setOnErrorListener { mp, what, extra ->
-                    Log.e(TAG, "SFX Error: what=$what, extra=$extra")
-                    activeSfxPlayers.remove(mp)
-                    mp.release()
-                    onComplete?.invoke()
-                    true
-                }
-            }
-            activeSfxPlayers.add(sfxPlayer)
-            sfxPlayer.prepareAsync()
-        } catch (e: Exception) {
-            Log.e(TAG, "Error firing SFX", e)
-            onComplete?.invoke()
-        }
+            val sfx = MediaPlayer().apply { setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()); setDataSource(applicationContext, Uri.parse(uri)); val fv = if (pr.getBoolean("mute_phone_audio", false)) 0f else vol; setVolume(fv, fv); setLooping(false); setOnPreparedListener { it.start() }; setOnCompletionListener { activeSfxPlayers.remove(it); it.release(); onC?.invoke() }; setOnErrorListener { mp, _, _ -> activeSfxPlayers.remove(mp); mp.release(); onC?.invoke(); true } }
+            activeSfxPlayers.add(sfx); sfx.prepareAsync()
+        } catch (_: Exception) { onC?.invoke() }
     }
 
-    private fun adjustVolume(direction: Int) { audioMgr.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI) }
-    private fun flagImmutable(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+    private fun adjustVolume(dir: Int) { 
+        audioMgr.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
+        syncMasterVolumeToReceiver()
+    }
 }
