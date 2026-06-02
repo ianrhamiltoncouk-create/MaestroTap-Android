@@ -22,6 +22,14 @@ object CameraStateStore {
     var manualRotation: Int = 0 // 0, 90, 180, 270
     var cameraId: Int = 0 // 0 = Broadcast, 1-N = Specific
 
+    // Projector State
+    val activeImageTypeFlow = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val activeImageUrlFlow = kotlinx.coroutines.flow.MutableStateFlow<android.net.Uri?>(null)
+    val activeVideoUrlFlow = kotlinx.coroutines.flow.MutableStateFlow<android.net.Uri?>(null)
+    
+    val imageSlotsFlow = kotlinx.coroutines.flow.MutableStateFlow<List<String?>>(List(5) { null })
+    val videoSlotsFlow = kotlinx.coroutines.flow.MutableStateFlow<List<String?>>(List(5) { null })
+
     private val _commandFlow = kotlinx.coroutines.flow.MutableStateFlow("")
     val commandFlow: kotlinx.coroutines.flow.StateFlow<String> = _commandFlow
 
@@ -38,6 +46,16 @@ object CameraStateStore {
         scannedHost = prefs.getString("camera_scanned_host", null)
         cameraId = prefs.getInt("camera_device_id", 0)
         manualRotation = prefs.getInt("camera_manual_rotation", 0)
+        
+        val projPrefs = context.getSharedPreferences("projector_prefs", android.content.Context.MODE_PRIVATE)  
+        val images = MutableList<String?>(5) { null }
+        val videos = MutableList<String?>(5) { null }
+        repeat(5) {
+            images[it] = projPrefs.getString("image_slot_$it", null)
+            videos[it] = projPrefs.getString("video_slot_$it", null)
+        }
+        imageSlotsFlow.value = images
+        videoSlotsFlow.value = videos
     }
 }
 

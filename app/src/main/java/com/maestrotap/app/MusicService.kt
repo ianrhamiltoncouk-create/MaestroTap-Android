@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 
 import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.lifecycleScope
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -95,6 +96,15 @@ class MusicService : LifecycleService() {
         private const val NOTIF_CHANNEL_ID = "maestrotap_playback"
         private const val NOTIF_ID = 1001
         private const val TAG = "MusicService"
+    }
+
+    inner class MusicBinder : android.os.Binder() {
+        fun getSessionToken(): MediaSessionCompat.Token = session.sessionToken
+    }
+
+    override fun onBind(intent: Intent): IBinder? {
+        super.onBind(intent)
+        return MusicBinder()
     }
 
     private lateinit var audioMgr: AudioManager
@@ -295,22 +305,30 @@ class MusicService : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
+        createNotificationChannelIfNeeded()
+        
+        // Basic initialization first
+        audioMgr = getSystemService(AUDIO_SERVICE) as AudioManager
+        setupMediaSession()
+        
+        // Now it's safe to start foreground
+        updateForegroundType(false)
+        
         com.maestrotap.app.camera.CameraStateStore.init(this)
         localBroadcastManager = LocalBroadcastManager.getInstance(this)
-        audioMgr = getSystemService(AUDIO_SERVICE) as AudioManager
         
         contentResolver.registerContentObserver(android.provider.Settings.System.CONTENT_URI, true, volumeObserver)
         
         refreshCache(); loadDuckingSettings()
         registerReceiver(duckingReceiver, android.content.IntentFilter(ACTION_UPDATE_DUCKING_VOL), RECEIVER_EXPORTED)
-        setupMediaSession(); createNotificationChannelIfNeeded()
-        updateForegroundType(false); updatePlaybackState(PlaybackStateCompat.STATE_NONE)
+        
+        updatePlaybackState(PlaybackStateCompat.STATE_NONE)
         setupCameraProvider(); setupOrientationListener(); startNetworkCommandListener()
     }
 
     private var networkListenerSocket: java.net.DatagramSocket? = null
     private fun startNetworkCommandListener(): Job {
-        return kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        return lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 networkListenerSocket = java.net.DatagramSocket(9999)
                 val buffer = ByteArray(1024)
@@ -322,18 +340,128 @@ class MusicService : LifecycleService() {
                     val command = parts[0]
                     val senderId = if (parts.size > 1) parts[1] else null
                     if (senderId != null && senderId == getAndroidId()) continue
+
+                    // Process media commands directly in the Service for reliable state and foregrounding
+                    processMediaCommand(command)
+
+                    // Also update the UI flow for general monitoring
                     com.maestrotap.app.camera.CameraStateStore.sendCommand(command)
-                    val myCamId = com.maestrotap.app.camera.CameraStateStore.cameraId
-                    val targetIdSuffix = if (myCamId > 0) "_$myCamId" else ""
-                    if (command == "START_CAMERA$targetIdSuffix" || command == "START_CAMERA") {
-                        if (streamState != StreamState.IDLE) continue
-                        val host = com.maestrotap.app.camera.CameraStateStore.scannedHost
-                        if (host != null) handler.post { startStreamInBackground(host) }
-                    } else if (command == "STOP_CAMERA$targetIdSuffix" || command == "STOP_CAMERA") {
-                        handler.post { stopStreamInBackground() }
+
+                    val cmdParts = command.split("_")
+                    if (cmdParts.size >= 2 && cmdParts[0] == "START" && cmdParts[1] == "CAMERA") {
+                        val myCamId = com.maestrotap.app.camera.CameraStateStore.cameraId
+                        val targetId = if (cmdParts.size > 2) cmdParts[2].toIntOrNull() ?: 0 else 0
+
+                        // Start stream if this command is for us (Target 0 = Broadcast, or exact ID match)
+                        if (targetId == 0 || targetId == myCamId) {
+                            if (streamState != StreamState.IDLE) continue
+                            val host = com.maestrotap.app.camera.CameraStateStore.scannedHost
+                            if (host != null) handler.post { startStreamInBackground(host) }
+                        }
+                    } else if (cmdParts.size >= 2 && cmdParts[0] == "STOP" && cmdParts[1] == "CAMERA") {
+                        val myCamId = com.maestrotap.app.camera.CameraStateStore.cameraId
+                        val targetId = if (cmdParts.size > 2) cmdParts[2].toIntOrNull() ?: 0 else 0
+                        if (targetId == 0 || targetId == myCamId) {
+                            handler.post { stopStreamInBackground() }
+                        }
                     }
                 }
             } catch (_: Exception) {}
+        }
+    }
+
+    private fun processMediaCommand(command: String) {
+        val parts = command.split("_")
+        if (parts.size < 2) return
+
+        val cmdAction = parts[0].uppercase()
+        val cmdType = parts[1].uppercase()
+        val subType = if (parts.size > 2) parts[2].split("::")[0].uppercase() else ""
+        val slotId = subType.toIntOrNull() ?: 0
+
+        // Determine if this is a PowerPoint launch
+        var isPpt = false
+        if (cmdAction == "START" && cmdType == "IMAGE") {
+            val path = com.maestrotap.app.camera.CameraStateStore.imageSlotsFlow.value.getOrNull(slotId)
+            isPpt = path?.let { p ->
+                val lowP = p.lowercase()
+                lowP.endsWith(".ppt") || lowP.endsWith(".pptx") || lowP.endsWith(".ppsx") ||
+                try { contentResolver.getType(Uri.parse(p))?.contains("powerpoint") == true } catch(_: Exception) { false }
+            } ?: false
+        }
+
+        // Pull to front for everything EXCEPT when we are about to launch a new PowerPoint
+        // (We also pull to front for STOP commands to reclaim the screen from any active PPT)
+        val shouldPullToFront = !isPpt
+
+        if (shouldPullToFront) {
+            handler.post {
+                try {
+                    val takeoverIntent = Intent(this, MainActivity::class.java).apply {
+                        setAction(Intent.ACTION_MAIN)
+                        addCategory(Intent.CATEGORY_LAUNCHER)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                                 Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                                 Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    }
+
+                    val pendingIntent = android.app.PendingIntent.getActivity(
+                        this, 0, takeoverIntent,
+                        android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                    )
+
+                    val builder = NotificationCompat.Builder(this, NOTIF_CHANNEL_ID)
+                        .setSmallIcon(R.mipmap.ic_launcher)
+                        .setContentTitle("Media Update")
+                        .setContentText("Handover in progress...")
+                        .setPriority(NotificationCompat.PRIORITY_MAX)
+                        .setCategory(NotificationCompat.CATEGORY_ALARM)
+                        .setFullScreenIntent(pendingIntent, true)
+                        .setAutoCancel(true)
+                        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+
+                    val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                    nm.notify(2002, builder.build())
+                    startActivity(takeoverIntent)
+                    handler.postDelayed({ nm.cancel(2002) }, 1000)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Aggressive foreground reclaim failed", e)
+                }
+            }
+        }
+
+        if (cmdAction == "START") {
+            when (cmdType) {
+                "CAMERA" -> {
+                    if (subType == "FRONT") com.maestrotap.app.camera.CameraStateStore.isFrontCamera = true
+                    else if (subType == "BACK") com.maestrotap.app.camera.CameraStateStore.isFrontCamera = false
+
+                    com.maestrotap.app.camera.CameraStateStore.activeImageTypeFlow.value = "STREAM"
+                    com.maestrotap.app.camera.CameraStateStore.activeImageUrlFlow.value = null
+                    com.maestrotap.app.camera.CameraStateStore.activeVideoUrlFlow.value = null
+                }
+                "IMAGE" -> {
+                    val path = com.maestrotap.app.camera.CameraStateStore.imageSlotsFlow.value.getOrNull(slotId)
+                    if (path != null) {
+                        com.maestrotap.app.camera.CameraStateStore.activeImageTypeFlow.value = "IMAGE"
+                        com.maestrotap.app.camera.CameraStateStore.activeImageUrlFlow.value = Uri.parse(path)
+                        com.maestrotap.app.camera.CameraStateStore.activeVideoUrlFlow.value = null
+                    }
+                }
+                "VIDEO" -> {
+                    val path = com.maestrotap.app.camera.CameraStateStore.videoSlotsFlow.value.getOrNull(slotId)
+                    if (path != null) {
+                        com.maestrotap.app.camera.CameraStateStore.activeImageTypeFlow.value = "VIDEO"
+                        com.maestrotap.app.camera.CameraStateStore.activeVideoUrlFlow.value = Uri.parse(path)
+                        com.maestrotap.app.camera.CameraStateStore.activeImageUrlFlow.value = null
+                    }
+                }
+            }
+        } else { // STOP or STOP_ALL
+            com.maestrotap.app.camera.CameraStateStore.activeImageTypeFlow.value = null
+            com.maestrotap.app.camera.CameraStateStore.activeImageUrlFlow.value = null
+            com.maestrotap.app.camera.CameraStateStore.activeVideoUrlFlow.value = null
+            if (cmdType == "CAMERA") stopStreamInBackground()
         }
     }
 
@@ -481,6 +609,11 @@ class MusicService : LifecycleService() {
             ACTION_STOP_CAMERA_STREAM -> stopStreamInBackground()
             ACTION_UPDATE_CAMERA_SETTINGS -> streamingManager?.let { it.manualRotation = CameraStateStore.manualRotation }
         }
+        
+        // Ensure startForeground is ALWAYS called to satisfy ForegroundServiceDidNotStartInTimeException,
+        // especially since MainActivity uses startForegroundService for almost everything.
+        updateForegroundType(streamState == StreamState.STREAMING)
+        
         return START_STICKY
     }
 
@@ -604,9 +737,37 @@ class MusicService : LifecycleService() {
 
     private fun executeMediaCue(uri: Uri) {
         val host = uri.host ?: return; val paths = uri.pathSegments; if (paths.size < 2) return
-        val action = paths[0].uppercase(); val tid = paths[1].toIntOrNull() ?: 0
-        if (host == "camera") { if (action == "START") { sendCameraCommand("STOP_CAMERA", 0); handler.postDelayed({ sendCameraCommand("START_CAMERA", tid) }, 1000); lastCameraTargetId = tid } else { sendCameraCommand("STOP_CAMERA", tid); if (tid == 0 || tid == lastCameraTargetId) lastCameraTargetId = -1 } }
-        else sendCameraCommand("${action}_${host.uppercase()}", tid)
+        val cueAction = paths[0].uppercase(); val tid = paths[1].toIntOrNull() ?: 0
+        if (host == "camera") {
+            if (cueAction == "START") {
+                // CRITICAL: Clear any active images/videos on the receiver first
+                sendCameraCommand("STOP_ALL", 0)
+                // Also stop local stream to force a clean reconnect
+                stopStreamInBackground()
+
+                // Wait 500ms for receiver to clear and network to settle before firing camera
+                handler.postDelayed({
+                    sendCameraCommand("START_CAMERA", tid)
+                    lastCameraTargetId = tid
+                }, 500)
+            } else {
+                sendCameraCommand("STOP_CAMERA", tid)
+                stopStreamInBackground()
+                if (tid == 0 || tid == lastCameraTargetId) lastCameraTargetId = -1
+            }
+        }
+        else {
+            // For Image/Video, stop other types first to ensure clean handover
+            if (cueAction == "START") {
+                sendCameraCommand("STOP_ALL", 0)
+                // Wait 300ms before starting new media to ensure clean handover
+                handler.postDelayed({
+                    sendCameraCommand("${cueAction}_${host.uppercase()}", tid)
+                }, 300)
+            } else {
+                sendCameraCommand("${cueAction}_${host.uppercase()}", tid)
+            }
+        }
     }
 
     private fun loadPropertiesForCurrentIndex() {
@@ -633,7 +794,7 @@ class MusicService : LifecycleService() {
         if (!prepareIfNeeded() || !requestFocus()) return
         volumeAnimator?.cancel(); isFadingOut = false
         val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
-        if (prefs.getBoolean("network_play_enabled", false) && currentTrackTitle != null && currentTrackUri?.scheme != "maestrotap") {
+        if (prefs.getBoolean("network_play_enabled", false) && currentTrackUri?.scheme != "maestrotap") {
             syncMasterVolumeToReceiver()
             sendCameraCommand("SET_VOLUME::${currentVolume}")
             sendCameraCommand("PLAY_AUDIO::$currentTrackTitle")
@@ -718,22 +879,64 @@ class MusicService : LifecycleService() {
     private fun loadInitialSettingsFromPrefs() { val p = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE); fadeDurationMillis = (p.getFloat("fade_duration_s", 3.0f) * 1000).toLong().coerceAtLeast(100L); loadPropertiesForCurrentIndex() }
     private fun advanceIndex(delta: Int): Boolean { val n = currentIndex + delta; return if (n in playlistTrackIds.indices) { currentIndex = n; updateCurrentIndexInPrefs(); true } else false }
     private fun releasePlayer() { try { player?.let { if (it.isPlaying) it.stop(); it.release() } } catch (_: Exception) {}; player = null; isPrepared = false; lastLoadedTrackId = null }
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        // If not playing and not streaming, stop the service and remove notification
+        val isPlaying = session.controller.playbackState.state == PlaybackStateCompat.STATE_PLAYING
+        val isStreaming = streamState == StreamState.STREAMING
+        if (!isPlaying && !isStreaming) {
+            stopSelf()
+        }
+    }
+
     private fun updatePlaybackState(state: Int) {
         val actions = PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_STOP or PlaybackStateCompat.ACTION_SKIP_TO_NEXT or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SEEK_TO
         session.setPlaybackState(PlaybackStateCompat.Builder().setActions(actions).setState(state, player?.currentPosition?.toLong() ?: 0L, 1.0f).build())
         localBroadcastManager.sendBroadcast(Intent(ACTION_PLAYBACK_STATE_CHANGED).putExtra(EXTRA_PLAYBACK_STATE, state).putExtra("extra_track_title", currentTrackTitle).putExtra("extra_track_id", lastLoadedTrackId))
         getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).edit().putInt("current_playback_state", state).apply()
-        if (state != PlaybackStateCompat.STATE_STOPPED && state != PlaybackStateCompat.STATE_NONE) updateForegroundType(streamState == StreamState.STREAMING)
+        
+        updateForegroundType(streamState == StreamState.STREAMING)
     }
 
     private fun updateForegroundType(active: Boolean) {
         val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= 26) {
-            val hasCam = ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            var type = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            if (active && hasCam && Build.VERSION.SDK_INT >= 34) type = type or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-            try { startForeground(NOTIF_ID, notification, type) } catch (_: Exception) { try { startForeground(NOTIF_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) } catch (_: Exception) {} }
-        } else startForeground(NOTIF_ID, notification)
+        val isPlaying = session.controller.playbackState?.state == PlaybackStateCompat.STATE_PLAYING
+        val hasCam = ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        
+        var type = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        if (active && hasCam && Build.VERSION.SDK_INT >= 34) {
+            type = type or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+        }
+
+        // ALWAYS call startForeground to satisfy the OS requirement for ForegroundServiceDidNotStartInTimeException
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                try {
+                    startForeground(NOTIF_ID, notification, type)
+                } catch (e: Exception) {
+                    // Fallback to media playback only if combined type fails
+                    try { startForeground(NOTIF_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) } catch (_: Throwable) {}
+                }
+            } else {
+                startForeground(NOTIF_ID, notification)
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to start foreground", e)
+        }
+
+        // Only detach if NOT playing AND NOT streaming
+        if (!isPlaying && !active) {
+            // If paused and not streaming, we "detach" it so it's swipeable, but only after we've satisfied the OS
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_DETACH)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(false)
+            }
+            // Re-notify to ensure the notification remains as a non-foreground one
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIF_ID, notification)
+        }
     }
 
     private fun buildNotification(): Notification {
@@ -742,7 +945,10 @@ class MusicService : LifecycleService() {
         return NotificationCompat.Builder(this, NOTIF_CHANNEL_ID).setContentTitle("Maestro Tap").setContentText(currentTrackTitle).setSmallIcon(R.mipmap.ic_launcher).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).addAction(ppA).setStyle(androidx.media.app.NotificationCompat.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0)).setOngoing(isP).build()
     }
 
-    private fun createNotificationChannelIfNeeded() { if (Build.VERSION.SDK_INT >= 26) { val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager; if (nm.getNotificationChannel(NOTIF_CHANNEL_ID) == null) nm.createNotificationChannel(NotificationChannel(NOTIF_CHANNEL_ID, "MaestroTap Playback", NotificationManager.IMPORTANCE_LOW)) } }
+    private fun createNotificationChannelIfNeeded() { 
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        if (nm.getNotificationChannel(NOTIF_CHANNEL_ID) == null) nm.createNotificationChannel(NotificationChannel(NOTIF_CHANNEL_ID, "MaestroTap Playback", NotificationManager.IMPORTANCE_LOW))
+    }
 
     private fun fireSfx(uri: String?, vol: Float, onC: (() -> Unit)? = null) {
         if (uri == null) { onC?.invoke(); return }

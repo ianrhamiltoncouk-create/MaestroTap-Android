@@ -36,6 +36,8 @@ class ProVersionManager(
     // --- Developer override for testing ---
     var forceFreeMode = false
 
+    private val prefs by lazy { context.getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE) }
+
     init {
         billingClient = BillingClient.newBuilder(context)
             .setListener(this)           // MUST be PurchasesUpdatedListener
@@ -55,32 +57,41 @@ class ProVersionManager(
 
     fun checkProStatus() {
         if (forceFreeMode) {
-            _isProVersion.value = false
+            updateProState(false)
             Log.d(TAG, "Developer override: Forcing free mode.")
             return
         }
 
         externalScope.launch {
-            val prefs = context.getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
-            
             // 1. Check Permanent Promo
             val hasPromo = prefs.getBoolean("is_pro_promo", false)
             
             // 2. Check 3-Month Promo (linked to hardware)
-            val promoStartTime = prefs.getLong("promo_3m_start_time", 0L)
-            val isPromoActive = if (promoStartTime > 0L) {
-                val currentTime = System.currentTimeMillis()
-                val ninetyDaysMs = 90L * 24 * 60 * 60 * 1000
-                (currentTime - promoStartTime) < ninetyDaysMs
-            } else false
+            val isTrial = isTrialActive()
 
-            if (hasPromo || isPromoActive) {
-                _isProVersion.value = true
-                Log.d(TAG, "Pro version unlocked via promo. 3-Month Active: $isPromoActive")
+            if (hasPromo || isTrial) {
+                updateProState(true)
+                Log.d(TAG, "Pro version unlocked via promo/trial. Trial Active: $isTrial")
             } else {
-                Log.d(TAG, "No active promo found. Connecting to billing service.")
+                Log.d(TAG, "No active local pro status. Connecting to billing service.")
                 billingClient.startConnection(this@ProVersionManager)
             }
+        }
+    }
+
+    private fun isTrialActive(): Boolean {
+        val promoStartTime = prefs.getLong("promo_3m_start_time", 0L)
+        if (promoStartTime == 0L) return false
+        val currentTime = System.currentTimeMillis()
+        val ninetyDaysMs = 90L * 24 * 60 * 60 * 1000
+        return (currentTime - promoStartTime) < ninetyDaysMs
+    }
+
+    private fun updateProState(isPro: Boolean) {
+        _isProVersion.value = isPro
+        if (isPro) {
+            // Automatically enable media features for Pro users
+            prefs.edit().putBoolean("runtime_media_enabled", true).apply()
         }
     }
 
@@ -89,7 +100,6 @@ class ProVersionManager(
      * Returns a status message.
      */
     fun activateTrialDirectly(): String {
-        val prefs = context.getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
         val androidId = android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
         
         // --- Security Check: Has this device already used a 3-month promo? ---
@@ -122,11 +132,9 @@ class ProVersionManager(
             return "INVALID"
         }
 
-        val prefs = context.getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
         val androidId = android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
         
         // --- 2. Security Check: Has this device already used a 3-month promo? ---
-        // Even if they uninstall, the Android ID remains the same.
         val usedHardwareId = prefs.getString("promo_used_hardware_id", null)
         if (usedHardwareId == androidId) {
             return "ALREADY_USED"
@@ -158,7 +166,6 @@ class ProVersionManager(
 
     override fun onBillingServiceDisconnected() {
         Log.w(TAG, "Billing service disconnected. Trying to reconnect...")
-        // Try to restart the connection on a delay
         billingClient.startConnection(this)
     }
 
@@ -187,7 +194,7 @@ class ProVersionManager(
                 billingClient.acknowledgePurchase(acknowledgePurchaseParams.build()) { billingResult ->
                     if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
                         Log.d(TAG, "Pro purchase acknowledged.")
-                        _isProVersion.value = true
+                        updateProState(true)
                     } else {
                         Log.e(TAG, "Failed to acknowledge Pro purchase: ${billingResult.debugMessage}")
                     }
@@ -195,7 +202,7 @@ class ProVersionManager(
             } else {
                 // Already acknowledged
                 Log.d(TAG, "Pro purchase already acknowledged.")
-                _isProVersion.value = true
+                updateProState(true)
             }
         } else {
             Log.d(TAG, "Not a Pro purchase or not in PURCHASED state: ${purchase.products}")
@@ -226,7 +233,7 @@ class ProVersionManager(
                                 .setPurchaseToken(purchase.purchaseToken)
                             billingClient.acknowledgePurchase(acknowledgePurchaseParams.build()) { ackResult ->
                                 if (ackResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                                    _isProVersion.value = true
+                                    updateProState(true)
                                     Log.d(TAG, "Restored and acknowledged Pro purchase.")
                                 } else {
                                     Log.e(
@@ -236,19 +243,19 @@ class ProVersionManager(
                                 }
                             }
                         } else {
-                            _isProVersion.value = true
+                            updateProState(true)
                             Log.d(TAG, "Restored Pro purchase is already acknowledged.")
                         }
                         break // Found Pro purchase, no need to check further
                     }
                 }
                 if (!proPurchaseFound) {
-                    _isProVersion.value = false
+                    updateProState(false)
                     Log.d(TAG, "No active Pro purchase found.")
                 }
             }
         } else {
-            _isProVersion.value = false // No active Pro purchase found
+            updateProState(false) // No active Pro purchase found
             Log.d(TAG, "No active Pro purchase found.")
         }
     }

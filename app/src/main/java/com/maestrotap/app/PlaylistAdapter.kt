@@ -18,7 +18,6 @@ interface PlaylistActionListener {
     fun onLoadPlaylistClicked(playlist: Playlist)
     fun onDeletePlaylistClicked(playlist: Playlist, position: Int)
     fun onPlaylistSelected(playlist: Playlist)
-    fun onDuplicatePlaylistClicked(playlist: Playlist, position: Int)
     fun onRenamePlaylistClicked(playlist: Playlist, position: Int) // <-- FIX: Name must match MainActivity
 }
 
@@ -40,8 +39,6 @@ class PlaylistAdapter(
         val loadButton: Button = view.findViewById(R.id.btnLoadPlaylist)
         val deleteButton: ImageButton = view.findViewById(R.id.btnDeletePlaylist)
         val infoContainer: View = view.findViewById(R.id.playlistInfoContainer)
-        // Add reference for the duplicate button
-        val duplicateButton: ImageButton? = view.findViewById(R.id.btnDuplicatePlaylist)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PlaylistViewHolder {
@@ -82,20 +79,8 @@ class PlaylistAdapter(
             true // Consume the long click
         }
 
-        // Set listener for the duplicate button
-        holder.duplicateButton?.setOnClickListener {
-            val currentPosition = holder.bindingAdapterPosition
-            if (currentPosition != RecyclerView.NO_POSITION) {
-                listener.onDuplicatePlaylistClicked(playlist, currentPosition)
-            }
-        }
-
         // Tint the delete button to match the app's style
         holder.deleteButton.setColorFilter(
-            ContextCompat.getColor(holder.itemView.context, R.color.light_gray)
-        )
-        // Tint the duplicate button
-        holder.duplicateButton?.setColorFilter(
             ContextCompat.getColor(holder.itemView.context, R.color.light_gray)
         )
     }

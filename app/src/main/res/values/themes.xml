@@ -23,5 +23,10 @@
 
     <style name="Theme.MaestroTap.PopupOverlay" parent="ThemeOverlay.AppCompat.Light" />
 
+    <style name="Theme.MaestroTap.TranslucentStatus" parent="Theme.MaestroTap">
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowBackground">@color/black</item>
+    </style>
+
 
 </resources>

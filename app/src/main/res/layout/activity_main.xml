@@ -14,7 +14,10 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:layout_alignParentTop="true"
-        android:padding="16dp">
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:paddingBottom="16dp"
+        android:paddingTop="40dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -79,10 +82,10 @@
                 android:id="@+id/btnSettings"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
-                android:src="@drawable/ic_language"
+                android:src="@drawable/ic_settings_cog"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 app:tint="@color/colorWhite"
-                android:contentDescription="Switch Language" />
+                android:contentDescription="Settings" />
         </LinearLayout>
 
         <HorizontalScrollView
@@ -163,55 +166,72 @@
             android:id="@+id/multiSelectActionsLayout"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
+            android:orientation="vertical"
             android:visibility="gone"
             android:layout_marginBottom="8dp"
             android:padding="4dp">
 
-            <Button
-                android:id="@+id/btnNowSelected"
-                style="@style/Widget.MaterialComponents.Button"
-                android:layout_width="0dp"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginEnd="4dp"
-                android:text="@string/now"
-                android:textColor="@color/colorWhite"
-                android:textSize="12sp"
-                app:backgroundTint="@color/purple_button" />
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <Button
+                    android:id="@+id/btnNowSelected"
+                    style="@style/Widget.MaterialComponents.Button"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="4dp"
+                    android:text="@string/now"
+                    android:textColor="@color/colorWhite"
+                    android:textSize="12sp"
+                    app:backgroundTint="@color/purple_button" />
+
+                <Button
+                    android:id="@+id/btnQueueSelected"
+                    style="@style/Widget.MaterialComponents.Button"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="4dp"
+                    android:text="@string/queue"
+                    android:textColor="@color/colorWhite"
+                    android:textSize="12sp"
+                    app:backgroundTint="@color/purple_button" />
+
+                <Button
+                    android:id="@+id/btnPlaylistSelected"
+                    style="@style/Widget.MaterialComponents.Button"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="4dp"
+                    android:text="@string/playlist"
+                    android:textColor="@color/colorWhite"
+                    android:textSize="12sp"
+                    app:backgroundTint="@color/purple_button" />
+
+                <ImageButton
+                    android:id="@+id/btnDeleteSelected"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@drawable/ic_delete_red"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/delete_selection_toast" />
+            </LinearLayout>
 
             <Button
-                android:id="@+id/btnQueueSelected"
+                android:id="@+id/btnSaveViewingPlaylist"
                 style="@style/Widget.MaterialComponents.Button"
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginEnd="4dp"
-                android:text="@string/queue"
+                android:text="@string/save_playlist"
                 android:textColor="@color/colorWhite"
-                android:textSize="12sp"
-                app:backgroundTint="@color/purple_button" />
-
-            <Button
-                android:id="@+id/btnPlaylistSelected"
-                style="@style/Widget.MaterialComponents.Button"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginEnd="4dp"
-                android:text="@string/playlist"
-                android:textColor="@color/colorWhite"
-                android:textSize="12sp"
-                app:backgroundTint="@color/purple_button" />
-
-            <ImageButton
-                android:id="@+id/btnDeleteSelected"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:src="@drawable/ic_delete_red"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/delete_selection_toast" />
+                app:backgroundTint="@color/purple_button"
+                android:layout_marginTop="4dp"
+                android:visibility="gone" />
         </LinearLayout>
 
         <androidx.constraintlayout.widget.ConstraintLayout

@@ -14,7 +14,7 @@ object AppConfig {
 
     const val ENABLE_STAGE_MEDIA = true
 
-    const val PC_RECEIVER_URL = "https://github.com/ianrhamiltoncouk-create/StageCastReceiver"
+    const val PC_RECEIVER_URL = "https://github.com/ianrhamiltoncouk-create/MaestroTap_Receiver"
 
     /**
      * Checks if media features should be active.
