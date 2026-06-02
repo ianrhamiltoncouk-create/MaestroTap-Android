@@ -390,9 +390,11 @@ class MusicService : LifecycleService() {
             } ?: false
         }
 
-        // Pull to front for everything EXCEPT when we are about to launch a new PowerPoint
-        // (We also pull to front for STOP commands to reclaim the screen from any active PPT)
-        val shouldPullToFront = !isPpt
+        // Pull to front for:
+        // 1. All STOP commands (to reclaim screen from PPT)
+        // 2. Non-PPT START commands
+        val isStop = cmdAction == "STOP" || cmdAction == "STOP_ALL"
+        val shouldPullToFront = isStop || !isPpt
 
         if (shouldPullToFront) {
             handler.post {
@@ -413,7 +415,7 @@ class MusicService : LifecycleService() {
                     val builder = NotificationCompat.Builder(this, NOTIF_CHANNEL_ID)
                         .setSmallIcon(R.mipmap.ic_launcher)
                         .setContentTitle("Media Update")
-                        .setContentText("Handover in progress...")
+                        .setContentText("Reclaiming screen...")
                         .setPriority(NotificationCompat.PRIORITY_MAX)
                         .setCategory(NotificationCompat.CATEGORY_ALARM)
                         .setFullScreenIntent(pendingIntent, true)
@@ -461,6 +463,21 @@ class MusicService : LifecycleService() {
             com.maestrotap.app.camera.CameraStateStore.activeImageTypeFlow.value = null
             com.maestrotap.app.camera.CameraStateStore.activeImageUrlFlow.value = null
             com.maestrotap.app.camera.CameraStateStore.activeVideoUrlFlow.value = null
+            
+            // Reclaim screen from PowerPoint by pulling MainActivity to front
+            handler.post {
+                try {
+                    val takeoverIntent = Intent(this, MainActivity::class.java).apply {
+                        setAction(Intent.ACTION_MAIN)
+                        addCategory(Intent.CATEGORY_LAUNCHER)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                                 Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                                 Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    }
+                    startActivity(takeoverIntent)
+                } catch (_: Exception) {}
+            }
+            
             if (cmdType == "CAMERA") stopStreamInBackground()
         }
     }
