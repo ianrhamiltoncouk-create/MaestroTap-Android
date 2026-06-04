@@ -74,7 +74,6 @@ class TrackListAdapter(
         val cueControlsContainer: LinearLayout? = view.findViewById(R.id.cueControlsContainer)
         val btnCueActionToggle: ImageButton? = view.findViewById(R.id.btnCueActionToggle)
         val btnCueTarget: Button? = view.findViewById(R.id.btnCueTarget)
-        val btnLinkNext: ImageButton? = view.findViewById(R.id.btnLinkNext)
         val btnExpandCueSettings: ImageButton? = view.findViewById(R.id.btnExpandCueSettings)
         val cueSettingsLayout: LinearLayout? = view.findViewById(R.id.cueSettingsLayout)
         val textCueDelayLabel: TextView? = view.findViewById(R.id.textCueDelayLabel)
@@ -251,11 +250,11 @@ class TrackListAdapter(
             holder.btnCueTarget?.text = if (target == "0") "ALL" else target
 
             // Link Next Logic
-            holder.btnLinkNext?.visibility = View.VISIBLE
+            holder.btnLinkSfx?.visibility = View.VISIBLE
             val purpleColor = ContextCompat.getColor(context, R.color.purple_button)
             val grayColor = ContextCompat.getColor(context, R.color.light_gray)
-            holder.btnLinkNext?.colorFilter = PorterDuffColorFilter(if (track.linkNext) purpleColor else grayColor, PorterDuff.Mode.SRC_IN)
-            holder.btnLinkNext?.setOnClickListener {
+            holder.btnLinkSfx?.colorFilter = PorterDuffColorFilter(if (track.linkNext) purpleColor else grayColor, PorterDuff.Mode.SRC_IN)
+            holder.btnLinkSfx?.setOnClickListener {
                 val currentPos = holder.bindingAdapterPosition
                 if (currentPos == RecyclerView.NO_POSITION) return@setOnClickListener
                 track.linkNext = !track.linkNext
@@ -304,7 +303,6 @@ class TrackListAdapter(
             holder.btnLinkSfx?.visibility = View.VISIBLE
             holder.btnLoop?.visibility = View.VISIBLE
             holder.btnRunThrough?.visibility = View.VISIBLE
-            holder.btnLinkNext?.visibility = View.GONE
             
             val purpleColor = ContextCompat.getColor(context, R.color.purple_button)
             val grayColor = ContextCompat.getColor(context, R.color.light_gray)
