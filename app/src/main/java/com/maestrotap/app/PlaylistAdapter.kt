@@ -26,9 +26,14 @@ interface PlaylistActionListener {
  * This is the correct adapter for displaying the list of Playlists.
  */
 class PlaylistAdapter(
-    private val playlists: MutableList<Playlist>,
+    private var playlists: List<Playlist>,
     private val listener: PlaylistActionListener
 ) : RecyclerView.Adapter<PlaylistAdapter.PlaylistViewHolder>() {
+
+    fun updateData(newList: List<Playlist>) {
+        playlists = newList
+        notifyDataSetChanged()
+    }
 
     /**
      * The ViewHolder for a single playlist item.

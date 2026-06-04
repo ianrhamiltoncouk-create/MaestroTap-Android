@@ -353,6 +353,8 @@ class MusicService : LifecycleService() {
                     if (isSwitchArmed) {
                         isSwitchArmed = false; updateSwitchArmedStateInPrefs(false)
                         sendBroadcast(Intent(ACTION_PERFORM_ARMED_SWITCH).setPackage(packageName))
+                    } else if (player?.isPlaying == true && currentLinkNext) {
+                        moveCurrentTrackToBackgroundAndPlayNext()
                     } else playInternal(false)
                 }
                 override fun onPause() {
@@ -810,6 +812,26 @@ class MusicService : LifecycleService() {
             volumeAnimator = ValueAnimator.ofFloat(start, 0f).apply { duration = fadeDurationMillis; interpolator = LinearInterpolator(); addUpdateListener { try { val v = it.animatedValue as Float; currentFadedVolume = v; if (!prefs.getBoolean("mute_phone_audio", false)) player?.setVolume(v, v) } catch (_: Exception) {} }; addListener(object : android.animation.AnimatorListenerAdapter() { override fun onAnimationEnd(a: android.animation.Animator) { isFadingOut = false; onFadeComplete() } }) }
             volumeAnimator?.start()
         }
+    }
+
+    private fun moveCurrentTrackToBackgroundAndPlayNext() {
+        val p = player ?: return
+        if (!p.isPlaying) return
+
+        handler.removeCallbacks(endTrimChecker)
+        positionUpdateHandler.removeCallbacks(positionUpdater)
+        
+        val bgPlayer = p
+        player = null 
+        isPrepared = false
+        
+        bgPlayer.setOnCompletionListener {
+            activeSfxPlayers.remove(it)
+            it.release()
+        }
+        activeSfxPlayers.add(bgPlayer)
+        
+        nextInternal(autoStart = true)
     }
 
     private fun nextInternal(autoStart: Boolean) { if (playlistTrackIds.isEmpty()) return; previousVolume = currentVolume; if (!advanceIndex(1)) { stopInternal(true); return }; isPrepared = false; loadPropertiesForCurrentIndex(); resetVolumeState(resetPlayerVolume = !autoStart); if (autoStart) playInternal(false) else { prepareIfNeeded(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED) } }

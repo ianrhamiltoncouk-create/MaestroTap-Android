@@ -14,7 +14,10 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:layout_alignParentTop="true"
-        android:padding="16dp">
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:paddingBottom="16dp"
+        android:paddingTop="40dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -79,10 +82,10 @@
                 android:id="@+id/btnSettings"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
-                android:src="@drawable/ic_language"
+                android:src="@drawable/ic_settings_cog"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 app:tint="@color/colorWhite"
-                android:contentDescription="Switch Language" />
+                android:contentDescription="Settings" />
         </LinearLayout>
 
         <HorizontalScrollView
@@ -119,6 +122,11 @@
                     android:id="@+id/tabPlaylists"
                     style="@style/TabStyle"
                     android:text="@string/playlists" />
+
+                <TextView
+                    android:id="@+id/tabRoutines"
+                    style="@style/TabStyle"
+                    android:text="Routines" />
 
                 <TextView
                     android:id="@+id/tabMedia"

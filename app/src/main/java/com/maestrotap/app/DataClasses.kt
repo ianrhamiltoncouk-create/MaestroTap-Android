@@ -14,12 +14,14 @@ data class LoadedListInfo(
 data class Playlist(
     var name: String,
     val trackUris: MutableList<Uri> = mutableListOf(),
-    val id: String = java.util.UUID.randomUUID().toString()
+    val id: String = java.util.UUID.randomUUID().toString(),
+    var isRoutine: Boolean = false
 ) {
     fun toJson(associatedTracks: List<Track>? = null): JSONObject {
         return JSONObject().apply {
             put("name", name)
             put("id", id)
+            put("isRoutine", isRoutine)
             put("trackUris", JSONArray(trackUris.map { it.toString() }))
             if (associatedTracks != null) {
                 val tracksArray = JSONArray()
@@ -37,12 +39,13 @@ data class Playlist(
         fun fromJson(json: JSONObject): Playlist {
             val name = json.getString("name")
             val id = json.optString("id", java.util.UUID.randomUUID().toString())
+            val isRoutine = json.optBoolean("isRoutine", false)
             val urisArray = json.getJSONArray("trackUris")
             val uris = mutableListOf<Uri>()
             for (i in 0 until urisArray.length()) {
                 uris.add(Uri.parse(urisArray.getString(i)))
             }
-            return Playlist(name, uris, id)
+            return Playlist(name, uris, id, isRoutine)
         }
 
         fun extractTracksFromJson(json: JSONObject, context: android.content.Context): List<Track> {

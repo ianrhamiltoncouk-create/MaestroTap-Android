@@ -306,6 +306,10 @@ class TrackListAdapter(
             holder.btnRunThrough?.visibility = View.VISIBLE
             holder.btnLinkNext?.visibility = View.GONE
             
+            val purpleColor = ContextCompat.getColor(context, R.color.purple_button)
+            val grayColor = ContextCompat.getColor(context, R.color.light_gray)
+            holder.btnLinkSfx?.colorFilter = PorterDuffColorFilter(if (track.linkNext) purpleColor else grayColor, PorterDuff.Mode.SRC_IN)
+            
             holder.titleTextView?.setTextColor(if (isCurrent) whiteColor else defaultTextColor)
             holder.durationTextView?.setTextColor(if (isCurrent) whiteColor else grayColor)
             
@@ -378,7 +382,9 @@ class TrackListAdapter(
         holder.btnLinkSfx?.setOnClickListener {
             val pos = holder.bindingAdapterPosition
             if (pos != RecyclerView.NO_POSITION && pos < playlist.size) {
-                listener.onLinkSfxClicked(playlist[pos], pos)
+                track.linkNext = !track.linkNext
+                notifyItemChanged(pos, "STATE_UPDATE")
+                listener.onTrackUpdated(pos, track)
             }
         }
 
