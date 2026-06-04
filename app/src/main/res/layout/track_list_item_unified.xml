@@ -79,18 +79,6 @@
                 app:strokeColor="@color/light_gray" />
 
             <ImageButton
-                android:id="@+id/btnLinkSfx"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@android:drawable/ic_menu_share"
-                android:scaleType="centerInside"
-                android:padding="4dp"
-                app:tint="@color/light_gray"
-                android:layout_marginStart="2dp"
-                android:contentDescription="Link track" />
-
-            <ImageButton
                 android:id="@+id/btnExpandCueSettings"
                 android:layout_width="24dp"
                 android:layout_height="24dp"
