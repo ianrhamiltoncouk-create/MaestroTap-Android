@@ -354,6 +354,7 @@ class MusicService : LifecycleService() {
                         isSwitchArmed = false; updateSwitchArmedStateInPrefs(false)
                         sendBroadcast(Intent(ACTION_PERFORM_ARMED_SWITCH).setPackage(packageName))
                     } else if (player?.isPlaying == true && currentLinkNext) {
+                        // User pushed PLAY while a linked track is playing: Immediate backgrounding & next track
                         moveCurrentTrackToBackgroundAndPlayNext()
                     } else playInternal(false)
                 }
@@ -697,6 +698,14 @@ class MusicService : LifecycleService() {
     private fun updateCurrentIndexInPrefs() { getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).edit().putInt("current_track_index", currentIndex).apply() }
 
     private fun playInternal(withFade: Boolean) {
+        // --- NEW: Immediate Link Backgrounding ---
+        if (player?.isPlaying == true && currentLinkNext) {
+            Log.d(TAG, "playInternal: current track is linked and playing, moving to background and playing next.")
+            moveCurrentTrackToBackgroundAndPlayNext()
+            return
+        }
+        // --- END NEW ---
+
         if (!prepareIfNeeded() || !requestFocus()) return
         volumeAnimator?.cancel(); isFadingOut = false
         val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)

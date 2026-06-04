@@ -236,63 +236,6 @@ class TrackListAdapter(
             holder.btnLinkSfx?.visibility = View.GONE
             holder.btnLoop?.visibility = View.GONE
             holder.btnRunThrough?.visibility = View.GONE
-
-            val actionIcon = when(host) {
-                "camera" -> android.R.drawable.ic_menu_camera
-                "image" -> android.R.drawable.ic_menu_gallery
-                "video" -> android.R.drawable.ic_menu_slideshow
-                else -> android.R.drawable.ic_menu_help
-            }
-            holder.btnCueActionToggle?.setImageResource(actionIcon)
-            val actionColor = if (action == "start") Color.GREEN else Color.RED
-            holder.btnCueActionToggle?.colorFilter = PorterDuffColorFilter(actionColor, PorterDuff.Mode.SRC_IN)
-            
-            holder.btnCueTarget?.text = if (target == "0") "ALL" else target
-
-            // Link Next Logic
-            holder.btnLinkSfx?.visibility = View.VISIBLE
-            val purpleColor = ContextCompat.getColor(context, R.color.purple_button)
-            val grayColor = ContextCompat.getColor(context, R.color.light_gray)
-            holder.btnLinkSfx?.colorFilter = PorterDuffColorFilter(if (track.linkNext) purpleColor else grayColor, PorterDuff.Mode.SRC_IN)
-            holder.btnLinkSfx?.setOnClickListener {
-                val currentPos = holder.bindingAdapterPosition
-                if (currentPos == RecyclerView.NO_POSITION) return@setOnClickListener
-                track.linkNext = !track.linkNext
-                notifyItemChanged(currentPos, "STATE_UPDATE")
-                listener.onTrackUpdated(currentPos, track)
-            }
-
-            // Target selector remains functional if needed, but the main toggle is static
-            holder.btnCueTarget?.setOnClickListener { v ->
-                val currentPos = holder.bindingAdapterPosition
-                if (currentPos == RecyclerView.NO_POSITION) return@setOnClickListener
-                
-                val latestTrack = playlist[currentPos]
-                val host = latestTrack.uri.host?.lowercase() ?: "media"
-                val action = latestTrack.uri.pathSegments.getOrNull(0)?.lowercase() ?: "start"
-                
-                val popup = androidx.appcompat.widget.PopupMenu(context, v)
-                val targets = listOf("ALL", "1", "2", "3", "4")
-                targets.forEachIndexed { index, name ->
-                    popup.menu.add(0, index, index, name)
-                }
-                
-                popup.setOnMenuItemClickListener { menuItem ->
-                    val nextId = menuItem.itemId
-                    val newUri = android.net.Uri.parse("maestrotap://$host/$action/$nextId")
-                    latestTrack.uri = newUri
-                    latestTrack.title = "[${host.uppercase()} ${if(nextId==0)"ALL" else nextId} ${action.uppercase()}] Media Cue"
-                    
-                    notifyItemChanged(currentPos, "STATE_UPDATE")
-                    listener.onTrackUpdated(currentPos, latestTrack)
-                    true
-                }
-                popup.show()
-            }
-
-            holder.titleTextView?.text = track.title
-            holder.titleTextView?.setTextColor(actionColor)
-        } else {
             // HIDE CUE CONTROLS
             holder.cueControlsContainer?.visibility = View.GONE
             
@@ -380,6 +323,7 @@ class TrackListAdapter(
         holder.btnLinkSfx?.setOnClickListener {
             val pos = holder.bindingAdapterPosition
             if (pos != RecyclerView.NO_POSITION && pos < playlist.size) {
+                val track = playlist[pos]
                 track.linkNext = !track.linkNext
                 notifyItemChanged(pos, "STATE_UPDATE")
                 listener.onTrackUpdated(pos, track)

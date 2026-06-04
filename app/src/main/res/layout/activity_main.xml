@@ -124,16 +124,33 @@
                     android:text="@string/playlists" />
 
                 <TextView
-                    android:id="@+id/tabRoutines"
-                    style="@style/TabStyle"
-                    android:text="Routines" />
-
-                <TextView
                     android:id="@+id/tabMedia"
                     style="@style/TabStyle"
                     android:text="@string/media" />
             </LinearLayout>
         </HorizontalScrollView>
+
+        <LinearLayout
+            android:id="@+id/playlistSubTabs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:visibility="gone"
+            android:layout_marginBottom="8dp">
+
+            <TextView
+                android:id="@+id/subTabPlaylists"
+                style="@style/TabStyle"
+                android:text="All Playlists"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/subTabRoutines"
+                style="@style/TabStyle"
+                android:text="Routines"
+                android:textSize="14sp" />
+        </LinearLayout>
 
         <RelativeLayout
             android:layout_width="match_parent"
@@ -154,6 +171,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_toEndOf="@id/selectAllCheckbox"
+                android:layout_toStartOf="@+id/btnSavePlaylist"
                 android:text="@string/main"
                 android:textColor="@color/colorWhite"
                 android:textSize="20sp"
@@ -162,8 +180,19 @@
                 android:focusable="true"
                 android:drawablePadding="8dp"
                 app:drawableEndCompat="@android:drawable/arrow_down_float"
+                android:layout_centerVertical="true" />
+
+            <Button
+                android:id="@+id/btnSavePlaylist"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_alignParentEnd="true"
                 android:layout_centerVertical="true"
-                android:layout_alignParentEnd="true"/>
+                android:text="SAVE"
+                android:textColor="@color/purple_text"
+                android:textStyle="bold"
+                android:visibility="gone" />
         </RelativeLayout>
 
 

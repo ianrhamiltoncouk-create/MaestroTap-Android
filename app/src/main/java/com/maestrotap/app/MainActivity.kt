@@ -621,7 +621,9 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             binding.tabTracks.setOnClickListener { view: View -> setActiveTab(view as TextView) }
             binding.varBtnAdd.setOnClickListener { view: View -> setActiveTab(view as TextView) }
             binding.tabPlaylists.setOnClickListener {  view: View -> viewingPlaylist = null; setActiveTab(view as TextView) }
-            binding.tabRoutines.setOnClickListener {   view: View -> viewingPlaylist = null; setActiveTab(view as TextView) }
+            binding.subTabPlaylists.setOnClickListener { showPlaylistsView() }
+            binding.subTabRoutines.setOnClickListener { showRoutinesView() }
+            binding.btnSavePlaylist.setOnClickListener { saveViewingPlaylist() }
             binding.tabMedia.setOnClickListener {    view: View ->
  
                 if (!isProUser) {
@@ -1678,7 +1680,6 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         val isTracks = finalActiveTabView ==binding.tabTracks
         val isAdd = finalActiveTabView == binding.varBtnAdd
         val isPlaylists = finalActiveTabView == binding.tabPlaylists
-        val isRoutines = finalActiveTabView == binding.tabRoutines
         val isCamera = finalActiveTabView == binding.tabMedia
 
         if (!isControls && !isCamera) {
@@ -1690,13 +1691,15 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         // --- REMOVED Full screen logic ---
         // appTitleBar.isVisible = true // <-- No longer referenced
         // tabsLayout.isVisible = true // <-- No longer referenced
-        binding.txtHeader.isVisible = isControls || isTracks || isPlaylists || isRoutines
+        binding.txtHeader.isVisible = isControls || isTracks || isPlaylists
+        binding.playlistSubTabs.isVisible = isPlaylists && viewingPlaylist == null
+        binding.btnSavePlaylist.isVisible = isPlaylists && viewingPlaylist != null
         binding.mainControlsContainer.isVisible = !isCamera
         // --- END REMOVED ---
 
         val controlsListMinimized = isControls && currentActiveListIndex in activeLists.indices && activeLists[currentActiveListIndex].isMinimized
 
-        binding.trackListRecyclerView.isVisible = isTracks || isAdd || ((isPlaylists || isRoutines) && viewingPlaylist != null) || (isControls && !controlsListMinimized)
+        binding.trackListRecyclerView.isVisible = isTracks || isAdd || (isPlaylists && viewingPlaylist != null) || (isControls && !controlsListMinimized)
         binding.minimizedListContainer.isVisible = isControls && (controlsListMinimized || (!controlsListMinimized && activeLists.size > 1))
         binding.alphabetScroller.isVisible = isTracks
 
@@ -1710,15 +1713,15 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
         binding.fadeControlsLayout.isVisible = isControls
         binding.btnAddFilesStaging.isVisible = isAdd
-        binding.btnAddPlaylist.isVisible = (isPlaylists || isRoutines) && viewingPlaylist == null
-        binding.btnExportPlaylists.isVisible = (isPlaylists || isRoutines) && viewingPlaylist == null && allPlaylists.isNotEmpty()
-        binding.btnImportPlaylists.isVisible = (isPlaylists || isRoutines) && viewingPlaylist == null
+        binding.btnAddPlaylist.isVisible = isPlaylists && viewingPlaylist == null
+        binding.btnExportPlaylists.isVisible = isPlaylists && viewingPlaylist == null && allPlaylists.isNotEmpty()
+        binding.btnImportPlaylists.isVisible = isPlaylists && viewingPlaylist == null
         binding.stagingActionsLayout.isVisible = isAdd
         binding.listContainer.isVisible = !isCamera
         binding.btnLinkPlaylist.isVisible = isControls && controlsListMinimized
 
         // Selection UI management
-        val isSelectionTab = isTracks || ((isPlaylists || isRoutines) && viewingPlaylist != null)
+        val isSelectionTab = isTracks || (isPlaylists && viewingPlaylist != null)
         binding.selectAllCheckbox.isVisible = isSelectionTab
         binding.multiSelectActionsLayout.isVisible = isSelectionTab
         if (isSelectionTab) {
@@ -1748,7 +1751,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         itemTouchHelper?.attachToRecyclerView(null)
         itemTouchHelper = null
 
-        binding.txtHeader.isClickable = ((isPlaylists || isRoutines) && viewingPlaylist != null) || (isControls && activeLists.isNotEmpty())
+        binding.txtHeader.isClickable = (isPlaylists && viewingPlaylist != null) || (isControls && activeLists.isNotEmpty())
 
 
         when (activeTabView) {
@@ -1756,10 +1759,28 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             binding.tabTracks -> showAllTracksView()
             binding.varBtnAdd -> showAddTracksView()
             binding.tabPlaylists -> showPlaylistsView()
-            binding.tabRoutines -> showRoutinesView()
         }
         updateHeaderText()
     }
+
+    private fun saveViewingPlaylist() {
+        viewingPlaylist?.let { pl ->
+            if (::trackListAdapter.isInitialized && binding.trackListRecyclerView.adapter == trackListAdapter) {
+                pl.trackUris.clear()
+                pl.trackUris.addAll(trackListAdapter.playlist.map { it.uri })
+                savePlaylists(allPlaylists)
+                Toast.makeText(this, "Playlist '${pl.name}' saved.", Toast.LENGTH_SHORT).show()
+                // Update any active lists that are linked to this playlist
+                activeLists.filter { it.associatedPlaylistId == pl.id }.forEach { activeList ->
+                    activeList.tracks.clear()
+                    activeList.tracks.addAll(trackListAdapter.playlist)
+                }
+                saveActiveListsState(activeLists, currentActiveListIndex)
+                notifyServiceCacheRefresh()
+            }
+        }
+    }
+
 
     // --- REMOVED toggleFullScreen() function ---
 
@@ -2070,6 +2091,12 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         val playlistsOnly = allPlaylists.filter { !it.isRoutine }
 
         if (viewingPlaylist == null) {
+            binding.playlistSubTabs.isVisible = true
+            binding.subTabPlaylists.setTextColor(ContextCompat.getColor(this, R.color.colorWhite))
+            binding.subTabPlaylists.setTypeface(null, android.graphics.Typeface.BOLD)
+            binding.subTabRoutines.setTextColor(ContextCompat.getColor(this, R.color.light_gray))
+            binding.subTabRoutines.setTypeface(null, android.graphics.Typeface.NORMAL)
+            
             if (binding.trackListRecyclerView.adapter != playlistAdapter) {
                 binding.trackListRecyclerView.adapter = playlistAdapter
             }
@@ -2095,6 +2122,12 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         val routinesOnly = allPlaylists.filter { it.isRoutine }
 
         if (viewingPlaylist == null) {
+            binding.playlistSubTabs.isVisible = true
+            binding.subTabRoutines.setTextColor(ContextCompat.getColor(this, R.color.colorWhite))
+            binding.subTabRoutines.setTypeface(null, android.graphics.Typeface.BOLD)
+            binding.subTabPlaylists.setTextColor(ContextCompat.getColor(this, R.color.light_gray))
+            binding.subTabPlaylists.setTypeface(null, android.graphics.Typeface.NORMAL)
+            
             if (binding.trackListRecyclerView.adapter != playlistAdapter) {
                 binding.trackListRecyclerView.adapter = playlistAdapter
             }
