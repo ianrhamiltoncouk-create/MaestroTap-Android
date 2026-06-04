@@ -6,7 +6,6 @@ import com.maestrotap.app.R
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
-import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
@@ -61,20 +60,16 @@ import java.net.DatagramPacket
 fun Uri.getFileName(context: Context): String {
     var result: String? = null
     if (scheme == "content") {
+        val cursor = context.contentResolver.query(this, null, null, null, null)
         try {
-            val cursor = context.contentResolver.query(this, null, null, null, null)
-            try {
-                if (cursor != null && cursor.moveToFirst()) {
-                    val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                    if (nameIndex != -1) {
-                        result = cursor.getString(nameIndex)
-                    }
+            if (cursor != null && cursor.moveToFirst()) {
+                val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (nameIndex != -1) {
+                    result = cursor.getString(nameIndex)
                 }
-            } finally {
-                cursor?.close()
             }
-        } catch (e: Exception) {
-            Log.e("ReceiverScreen", "Error getting filename for $this", e)
+        } finally {
+            cursor?.close()
         }
     }
     if (result == null) {
@@ -123,69 +118,19 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
     var isConnected by remember { mutableStateOf(false) }
     var stretchMedia by remember { mutableStateOf(false) }
     
-    // Media Library State (Synchronized with CameraStateStore)
+    // Media Library State
     val prefs = remember { context.getSharedPreferences("projector_prefs", Context.MODE_PRIVATE) }
-    val imageSlots by CameraStateStore.imageSlotsFlow.collectAsState()
-    val videoSlots by CameraStateStore.videoSlotsFlow.collectAsState()
+    val imageSlots = remember { mutableStateListOf<String?>().apply { 
+        repeat(5) { add(prefs.getString("image_slot_$it", null)) } 
+    } }
+    val videoSlots = remember { mutableStateListOf<String?>().apply { 
+        repeat(5) { add(prefs.getString("video_slot_$it", null)) } 
+    } }
 
-    // Active Media State (Observed from CameraStateStore)
-    val activeImageType by CameraStateStore.activeImageTypeFlow.collectAsState()
-    val activeImageUrl by CameraStateStore.activeImageUrlFlow.collectAsState()
-    val activeVideoUrl by CameraStateStore.activeVideoUrlFlow.collectAsState()
-
-    // Detect if current media is a PowerPoint
-    val isPpt = activeImageUrl?.let { uri ->
-        val fileName = uri.getFileName(context).lowercase()
-        val isExtensionPpt = fileName.endsWith(".ppt") || fileName.endsWith(".pptx") || fileName.endsWith(".ppsx")
-        val mime = context.contentResolver.getType(uri)
-        isExtensionPpt || mime?.contains("powerpoint") == true || mime?.contains("presentation") == true
-    } ?: false
-
-    // Stealth Mode: Invisible PiP window during PowerPoint
-    val isStealthPiP = isPpt && isPipMode
-
-    // --- PowerPoint Launch Side Effect ---
-    // Consolidated top-level block for robustness
-    val currentUrl = activeImageUrl
-    if (activeImageType == "IMAGE" && currentUrl != null && isPpt) {
-        val noPptAppMsg = stringResource(R.string.no_ppt_app_error)
-        LaunchedEffect(currentUrl) {
-            try {
-                val mimeType = context.contentResolver.getType(currentUrl) ?: "application/vnd.ms-powerpoint"
-                val intent = Intent(Intent.ACTION_VIEW)
-                intent.setDataAndType(currentUrl, mimeType)
-                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                
-                // Microsoft PowerPoint specific extras to force slideshow
-                intent.putExtra("PPT_EDIT_MODE", false)
-                intent.putExtra("slideshow", true)
-                intent.putExtra("SCREEN_MODE", "FULLSCREEN")
-                intent.putExtra("START_AS_SLIDESHOW", true)
-                intent.putExtra("com.microsoft.office.powerpoint.EDIT_MODE", false)
-
-                // Try to target PowerPoint directly if possible
-                try {
-                    val pIntent = Intent(intent)
-                    pIntent.setPackage("com.microsoft.office.powerpoint")
-                    context.startActivity(pIntent)
-                } catch (_: Exception) {
-                    context.startActivity(intent)
-                }
-            } catch (e: Exception) {
-                // Final fallback
-                try {
-                    val fallbackIntent = Intent(Intent.ACTION_VIEW)
-                    fallbackIntent.setData(currentUrl)
-                    fallbackIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    fallbackIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(fallbackIntent)
-                } catch (e2: Exception) {
-                    android.widget.Toast.makeText(context, noPptAppMsg, android.widget.Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
+    // Active Media State
+    var activeImageType by remember { mutableStateOf<String?>(null) } // "STREAM", "IMAGE", "VIDEO"
+    var activeImageUrl by remember { mutableStateOf<Uri?>(null) }
+    var activeVideoUrl by remember { mutableStateOf<Uri?>(null) }
 
     val view = LocalView.current
     val window = (view.context as Activity).window
@@ -199,11 +144,10 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(activeImageType, activeImageUrl, isConnected) {
+    LaunchedEffect(activeImageType, isConnected) {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             val activity = context.findActivity()
             try {
-                // Re-enable PiP for PowerPoint to keep app 'on top' but invisible
                 if (activeImageType != null || isConnected) {
                     val params = PictureInPictureParams.Builder()
                         .setAspectRatio(Rational(16, 9))
@@ -222,7 +166,7 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
         }
     }
 
-    // Command Listener: Restore network logic processing in state
+    // Command Listener
     val command by CameraStateStore.commandFlow.collectAsState()
     
     LaunchedEffect(command) {
@@ -232,51 +176,40 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
         val parts = command.split("_")
         if (parts.size < 2) return@LaunchedEffect
         
-        val action = parts[0] // START, STOP, or STOP_ALL
-        if (action == "STOP" && parts.size >= 2 && parts[1] == "ALL") {
-            CameraStateStore.activeImageTypeFlow.value = null
-            CameraStateStore.activeImageUrlFlow.value = null
-            CameraStateStore.activeVideoUrlFlow.value = null
-            currentStreamImage = null
-            CameraStateStore.clearCommand()
-            return@LaunchedEffect
-        }
-
+        val action = parts[0] // START or STOP
         val type = parts[1] // CAMERA, IMAGE, or VIDEO
-        val subParts = if (parts.size > 2) parts[2].split("::") else listOf("0")
-        val slotId = subParts[0].toIntOrNull() ?: 0
+        val slotId = if (parts.size > 2) {
+            // Support formats like START_IMAGE_1::[sender_id]
+            parts[2].split("::")[0].toIntOrNull() ?: 0
+        } else 0
         
         if (action == "START") {
             when (type) {
                 "CAMERA" -> {
-                    // TCP stream listener handles activeImageType = "STREAM"
+                    // Handled by TCP stream listener setting activeImageType = "STREAM"
                 }
                 "IMAGE" -> {
                     val path = imageSlots.getOrNull(slotId)
                     if (path != null) {
-                        CameraStateStore.activeImageTypeFlow.value = "IMAGE"
-                        CameraStateStore.activeImageUrlFlow.value = Uri.parse(path)
-                        CameraStateStore.activeVideoUrlFlow.value = null
+                        activeImageType = "IMAGE"
+                        activeImageUrl = Uri.parse(path)
+                        activeVideoUrl = null
                     }
                 }
                 "VIDEO" -> {
                     val path = videoSlots.getOrNull(slotId)
                     if (path != null) {
-                        CameraStateStore.activeImageTypeFlow.value = "VIDEO"
-                        CameraStateStore.activeVideoUrlFlow.value = Uri.parse(path)
-                        CameraStateStore.activeImageUrlFlow.value = null
+                        activeImageType = "VIDEO"
+                        activeVideoUrl = Uri.parse(path)
+                        activeImageUrl = null
                     }
                 }
             }
         } else { // STOP
-            if (type == "CAMERA" && activeImageType == "STREAM") {
-                CameraStateStore.activeImageTypeFlow.value = null
-                currentStreamImage = null
-            } else if (type == "IMAGE" && activeImageType == "IMAGE") {
-                CameraStateStore.activeImageTypeFlow.value = null
-            } else if (type == "VIDEO" && activeImageType == "VIDEO") {
-                CameraStateStore.activeImageTypeFlow.value = null
-            }
+            activeImageType = null
+            activeImageUrl = null
+            activeVideoUrl = null
+            if (type == "CAMERA") currentStreamImage = null
         }
         
         // Clear command after processing
@@ -303,7 +236,7 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
                 } catch (e: Exception) { Log.e("ReceiverScreen", "UDP Broadcaster error", e) }
             }
 
-            // 2. TCP Command Listener (9999) - RESTORED
+            // 2. TCP Command Listener (9999)
             launch {
                 try {
                     ServerSocket().use { serverSocket ->
@@ -327,7 +260,7 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
                 } catch (e: Exception) { Log.e("ReceiverScreen", "TCP Command Server error", e) }
             }
 
-            // 3. UDP Command Listener (9999) - RESTORED
+            // 3. UDP Command Listener (9999)
             launch {
                 try {
                     val udpSocket = DatagramSocket(9999)
@@ -348,12 +281,13 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
                     ServerSocket().use { serverSocket ->
                         serverSocket.reuseAddress = true
                         serverSocket.bind(InetSocketAddress("0.0.0.0", 8888))
+                        Log.d("ReceiverScreen", "MJPEG Server listening on 8888")
+                        
                         while (isActive) {
                             val socket = serverSocket.accept()
                             scope.launch(Dispatchers.IO) {
                                 isConnected = true
-                                // When a stream connects, ensure state is set to STREAM
-                                CameraStateStore.activeImageTypeFlow.value = "STREAM"
+                                activeImageType = "STREAM"
                                 Log.d("ReceiverScreen", "MJPEG Stream Connected from ${socket.inetAddress.hostAddress}")
                                 
                                 try {
@@ -362,164 +296,179 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
                                     }
                                 } finally {
                                     Log.d("ReceiverScreen", "MJPEG Stream Disconnected")
+                                    // Only clear if this was the last active connection or handle appropriately
+                                    // For simplicity in a 1-to-1 projector model:
                                     isConnected = false
-                                    if (CameraStateStore.activeImageTypeFlow.value == "STREAM") {
-                                        CameraStateStore.activeImageTypeFlow.value = null
-                                    }
+                                    if (activeImageType == "STREAM") activeImageType = null
                                     currentStreamImage = null
                                 }
                             }
                         }
                     }
-                } catch (e: Exception) { Log.e("ReceiverScreen", "MJPEG Server Error", e) }
+                } catch (e: Exception) {
+                    Log.e("ReceiverScreen", "MJPEG Server Error", e)
+                }
             }
         }
     }
 
     var isStandby by remember { mutableStateOf(false) }
 
-    // Stealth PiP uses transparent background, otherwise solid black
-    Box(modifier = Modifier.fillMaxSize().background(if (isStealthPiP) Color.Transparent else Color.Black)) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         // --- MEDIA RENDERING ---
-        if (isStealthPiP) {
-            // Render nothing in stealth mode
-        } else {
-            when (activeImageType) {
-                "STREAM" -> {
-                    currentStreamImage?.let {
-                        Image(
-                            bitmap = it,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize().clickable { stretchMedia = !stretchMedia },
-                            contentScale = if (stretchMedia) ContentScale.FillBounds else ContentScale.Fit
-                        )
-                    }
+        when (activeImageType) {
+            "STREAM" -> {
+                currentStreamImage?.let {
+                    Image(
+                        bitmap = it,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize().clickable { stretchMedia = !stretchMedia },
+                        contentScale = if (stretchMedia) ContentScale.FillBounds else ContentScale.Fit
+                    )
                 }
-                "IMAGE" -> {
-                    activeImageUrl?.let { uri ->
-                        val mimeType = context.contentResolver.getType(uri)
-                        
-                        if (mimeType?.contains("pdf") == true) {
-                            var pageIndex by remember(uri) { mutableStateOf(0) }
-                            val bitmap = remember(uri, pageIndex) {
-                                try {
-                                    val fd = context.contentResolver.openFileDescriptor(uri, "r")
-                                    if (fd != null) {
-                                        val renderer = android.graphics.pdf.PdfRenderer(fd)
-                                        val totalPages = renderer.pageCount
-                                        val actualIndex = pageIndex.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
-                                        if (totalPages > 0) {
-                                            val page = renderer.openPage(actualIndex)
-                                            val bmp = android.graphics.Bitmap.createBitmap(page.width * 2, page.height * 2, android.graphics.Bitmap.Config.ARGB_8888)
-                                            page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                            page.close()
-                                            renderer.close()
-                                            fd.close()
-                                            bmp.asImageBitmap() to totalPages
-                                        } else {
-                                            renderer.close()
-                                            fd.close()
-                                            null to 0
-                                        }
-                                    } else null to 0
-                                } catch (e: Exception) { Log.e("PdfRenderer", "Error", e); null to 0 }
-                            }
-                            
-                            bitmap?.first?.let { b ->
-                                Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-                                    Image(
-                                        bitmap = b,
-                                        contentDescription = null,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Fit
-                                    )
-                                    Row(modifier = Modifier.fillMaxSize()) {
-                                        Box(modifier = Modifier.weight(1f).fillMaxHeight().clickable { 
-                                            if (pageIndex > 0) pageIndex-- 
-                                        })
-                                        Box(modifier = Modifier.weight(1f).fillMaxHeight().clickable { 
-                                            if (pageIndex < (bitmap.second - 1)) pageIndex++ 
-                                        })
+            }
+            "IMAGE" -> {
+                activeImageUrl?.let { uri ->
+                    val mimeType = context.contentResolver.getType(uri)
+                    
+                    if (mimeType?.contains("pdf") == true) {
+                        var pageIndex by remember(uri) { mutableStateOf(0) }
+                        val bitmap = remember(uri, pageIndex) {
+                            try {
+                                val fd = context.contentResolver.openFileDescriptor(uri, "r")
+                                if (fd != null) {
+                                    val renderer = android.graphics.pdf.PdfRenderer(fd)
+                                    val totalPages = renderer.pageCount
+                                    val actualIndex = pageIndex.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+                                    if (totalPages > 0) {
+                                        val page = renderer.openPage(actualIndex)
+                                        // Render at 2x resolution for better quality
+                                        val bmp = android.graphics.Bitmap.createBitmap(page.width * 2, page.height * 2, android.graphics.Bitmap.Config.ARGB_8888)
+                                        page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                        page.close()
+                                        renderer.close()
+                                        fd.close()
+                                        bmp.asImageBitmap() to totalPages
+                                    } else {
+                                        renderer.close()
+                                        fd.close()
+                                        null to 0
                                     }
-                                }
-                            }
-                        } else {
-                            val bitmap = remember(uri) {
-                                try {
-                                    val inputStream = context.contentResolver.openInputStream(uri)
-                                    BitmapFactory.decodeStream(inputStream)?.asImageBitmap()
-                                } catch (e: Exception) { null }
-                            }
-                            bitmap?.let { b ->
+                                } else null to 0
+                            } catch (e: Exception) { Log.e("PdfRenderer", "Error", e); null to 0 }
+                        }
+                        
+                        bitmap?.first?.let { b ->
+                            Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
                                 Image(
                                     bitmap = b,
                                     contentDescription = null,
-                                    modifier = Modifier.fillMaxSize().clickable { stretchMedia = !stretchMedia },
-                                    contentScale = if (stretchMedia) ContentScale.FillBounds else ContentScale.Fit
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Fit
                                 )
+                                // Tap zones for previous/next page
+                                Row(modifier = Modifier.fillMaxSize()) {
+                                    Box(modifier = Modifier.weight(1f).fillMaxHeight().clickable { 
+                                        if (pageIndex > 0) pageIndex-- 
+                                    })
+                                    Box(modifier = Modifier.weight(1f).fillMaxHeight().clickable { 
+                                        if (pageIndex < (bitmap.second - 1)) pageIndex++ 
+                                    })
+                                }
                             }
+                        }
+                    } else if (mimeType?.contains("powerpoint") == true || mimeType?.contains("presentation") == true) {
+                        // For actual PPT files, launch an external viewer app
+                        val externalOpenedMsg = stringResource(R.string.external_presentation_opened)
+                        val noPptAppMsg = stringResource(R.string.no_ppt_app_error)
+                        LaunchedEffect(uri) {
+                            try {
+                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                                intent.setDataAndType(uri, mimeType)
+                                intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                context.startActivity(intent)
+                            } catch (e: Exception) {
+                                android.widget.Toast.makeText(context, noPptAppMsg, android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                        Box(modifier = Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                            Text(externalOpenedMsg, color = Color.White)
+                        }
+                    } else {
+                        // Standard Image Rendering
+                        val bitmap = remember(uri) {
+                            try {
+                                val inputStream = context.contentResolver.openInputStream(uri)
+                                BitmapFactory.decodeStream(inputStream)?.asImageBitmap()
+                            } catch (e: Exception) { null }
+                        }
+                        bitmap?.let { b ->
+                            Image(
+                                bitmap = b,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize().clickable { stretchMedia = !stretchMedia },
+                                contentScale = if (stretchMedia) ContentScale.FillBounds else ContentScale.Fit
+                            )
                         }
                     }
                 }
-                "VIDEO" -> {
-                    activeVideoUrl?.let {
-                        AndroidView(
-                            factory = { ctx ->
-                                VideoView(ctx).apply {
-                                    setVideoURI(it)
-                                    setOnPreparedListener { mp -> mp.isLooping = true; start() }
-                                    setOnErrorListener { _, _, _ -> true }
-                                }
-                            },
-                            update = { view ->
-                                if (view.tag != it.toString()) {
-                                    view.setVideoURI(it)
-                                    view.tag = it.toString()
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize().clickable { stretchMedia = !stretchMedia }
-                        )
-                    }
-                }
-                null -> {
-                    if (isStandby) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black)
-                                .pointerInput(Unit) {
-                                    detectTapGestures(
-                                        onDoubleTap = { isStandby = false }
-                                    )
-                                }
-                        )
-                    } else {
-                        ProjectorSetupUI(
-                            ipAddress = ipAddress,
-                            isConnected = isConnected,
-                            imageSlots = imageSlots,
-                            videoSlots = videoSlots,
-                            onBack = onBack,
-                            onEnterStandby = { isStandby = true },
-                            onUpdateSlot = { type, idx, uri ->
-                                val currentImages = imageSlots.toMutableList()
-                                val currentVideos = videoSlots.toMutableList()
-                                if (type == "IMAGE") {
-                                    currentImages[idx] = uri?.toString()
-                                    CameraStateStore.imageSlotsFlow.value = currentImages
-                                    prefs.edit().putString("image_slot_$idx", uri?.toString()).apply()
-                                } else {
-                                    currentVideos[idx] = uri?.toString()
-                                    CameraStateStore.videoSlotsFlow.value = currentVideos
-                                    prefs.edit().putString("video_slot_$idx", uri?.toString()).apply()
-                                }
+            }
+            "VIDEO" -> {
+                activeVideoUrl?.let {
+                    AndroidView(
+                        factory = { ctx ->
+                            VideoView(ctx).apply {
+                                setVideoURI(it)
+                                setOnPreparedListener { mp -> mp.isLooping = true; start() }
+                                setOnErrorListener { _, _, _ -> true }
                             }
-                        )
-                    }
+                        },
+                        update = { view ->
+                            if (view.tag != it.toString()) {
+                                view.setVideoURI(it)
+                                view.tag = it.toString()
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize().clickable { stretchMedia = !stretchMedia }
+                    )
+                }
+            }
+            null -> {
+                if (isStandby) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black)
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onDoubleTap = { isStandby = false }
+                                )
+                            }
+                    )
+                } else {
+                    // Dashboard / Setup UI
+                    ProjectorSetupUI(
+                        ipAddress = ipAddress,
+                        isConnected = isConnected,
+                        imageSlots = imageSlots,
+                        videoSlots = videoSlots,
+                        onBack = onBack,
+                        onEnterStandby = { isStandby = true },
+                        onUpdateSlot = { type, idx, uri ->
+                            if (type == "IMAGE") {
+                                imageSlots[idx] = uri?.toString()
+                                prefs.edit().putString("image_slot_$idx", uri?.toString()).apply()
+                            } else {
+                                videoSlots[idx] = uri?.toString()
+                                prefs.edit().putString("video_slot_$idx", uri?.toString()).apply()
+                            }
+                        }
+                    )
                 }
             }
         }
         
+        // Status Dot (Top Right)
         if (activeImageType != null || isStandby) {
             Box(modifier = Modifier.size(8.dp).align(Alignment.TopEnd).padding(4.dp).background(if (isConnected) Color.Green else Color.Red, RoundedCornerShape(4.dp)))
         }
@@ -539,6 +488,7 @@ fun ProjectorSetupUI(
     val maestroPurple = Color(0xFF9C27B0)
     
     Column(modifier = Modifier.fillMaxSize().padding(24.dp)) {
+        // Header
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back), tint = maestroPurple)
@@ -552,6 +502,7 @@ fun ProjectorSetupUI(
         
         Spacer(modifier = Modifier.height(24.dp))
         
+        // Connection Info Card
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -596,7 +547,7 @@ fun ProjectorSetupUI(
                 val slotIdx = i + 1
                 MediaSlotItem(
                     label = stringResource(R.string.slot_label, slotIdx),
-                    path = imageSlots.getOrNull(slotIdx),
+                    path = imageSlots[slotIdx],
                     onPick = { uri -> onUpdateSlot("IMAGE", slotIdx, uri) }
                 )
             }
@@ -607,7 +558,7 @@ fun ProjectorSetupUI(
                 val slotIdx = i + 1
                 MediaSlotItem(
                     label = stringResource(R.string.slot_label, slotIdx),
-                    path = videoSlots.getOrNull(slotIdx),
+                    path = videoSlots[slotIdx],
                     onPick = { uri -> onUpdateSlot("VIDEO", slotIdx, uri) },
                     isVideo = true
                 )
@@ -622,7 +573,7 @@ fun MediaSlotItem(label: String, path: String?, onPick: (Uri?) -> Unit, isVideo:
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try {
-                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             } catch (e: Exception) {}
             onPick(uri)
         }
@@ -630,10 +581,13 @@ fun MediaSlotItem(label: String, path: String?, onPick: (Uri?) -> Unit, isVideo:
 
     Surface(
         onClick = { 
-            if (isVideo) launcher.launch(arrayOf("video/*"))
-            else launcher.launch(arrayOf("*/*"))
-        },
-        modifier = Modifier.fillMaxWidth(),
+            if (isVideo) {
+                launcher.launch(arrayOf("video/*"))
+            } else {
+                // Use */* to bypass buggy file pickers that ignore multiple mime types
+                launcher.launch(arrayOf("*/*"))
+            }
+        },        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         color = Color(0xFF17161D),
         border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.1f))
@@ -665,6 +619,7 @@ fun MediaSlotItem(label: String, path: String?, onPick: (Uri?) -> Unit, isVideo:
         }
     }
 }
+
 
 private suspend fun handleConnection(socket: Socket, onFrame: suspend (android.graphics.Bitmap) -> Unit) {
     withContext(Dispatchers.IO) {

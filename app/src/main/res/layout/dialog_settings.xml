@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
 
@@ -14,21 +13,21 @@
             android:id="@+id/btnLanguageSettings"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/language" />
+            android:text="Language" />
 
         <Button
             android:id="@+id/btnFlicVolSettings"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="@string/flic_config" />
+            android:text="Flic Vol" />
 
         <Button
             android:id="@+id/btnRedeemTrial"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="@string/activate_trial"
+            android:text="Activate 3-Month Trial"
             android:backgroundTint="@color/purple_button" />
 
         <Button
@@ -36,7 +35,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="@string/rate_review"
+            android:text="Rate &amp; Review"
             android:backgroundTint="#4CAF50" />
 
         <Button
@@ -44,67 +43,15 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="@string/download_pc_receiver"
+            android:text="Download PC Receiver"
             android:backgroundTint="@color/purple_button"
             android:visibility="gone" />
 
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="#33FFFFFF"
-            android:layout_marginTop="24dp"
-            android:layout_marginBottom="24dp" />
-
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/audio_sync_title"
-            android:textColor="@color/light_gray"
-            android:textStyle="bold"
-            android:textSize="14sp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginTop="8dp"
-            android:weightSum="2">
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/switchNetworkPlay"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/laptop_stream"
-                android:textColor="@color/colorWhite"
-                android:textSize="13sp"
-                app:thumbTint="@color/purple_text"
-                app:trackTint="@color/purple_highlight" />
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/switchMutePhone"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/silence_phone"
-                android:textColor="@color/colorWhite"
-                android:textSize="13sp"
-                app:thumbTint="@color/purple_text"
-                app:trackTint="@color/purple_highlight" />
-
-        </LinearLayout>
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="#33FFFFFF"
             android:layout_marginTop="24dp"
-            android:layout_marginBottom="24dp" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/fx_ducking_vol_label"
+            android:text="FX Ducking Volume (Underlying Track)"
             android:textColor="@color/light_gray"
             android:textSize="14sp" />
 
@@ -121,7 +68,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:text="@string/fx_ducking_speed_label"
+            android:text="FX Ducking Speed (ms)"
             android:textColor="@color/light_gray"
             android:textSize="14sp" />
 

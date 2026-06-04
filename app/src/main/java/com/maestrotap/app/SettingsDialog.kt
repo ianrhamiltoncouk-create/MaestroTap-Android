@@ -113,13 +113,13 @@ class SettingsDialog : DialogFragment() {
 
         val networkPlayEnabled = prefs.getBoolean("network_play_enabled", false)
         binding.switchNetworkPlay.isChecked = networkPlayEnabled
-        binding.switchNetworkPlay.setOnCheckedChangeListener { _: android.widget.CompoundButton, isChecked: Boolean ->
+        binding.switchNetworkPlay.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean("network_play_enabled", isChecked).apply()
         }
 
         val mutePhoneEnabled = prefs.getBoolean("mute_phone_audio", false)
         binding.switchMutePhone.isChecked = mutePhoneEnabled
-        binding.switchMutePhone.setOnCheckedChangeListener { _: android.widget.CompoundButton, isChecked: Boolean ->
+        binding.switchMutePhone.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean("mute_phone_audio", isChecked).apply()
         }
     }

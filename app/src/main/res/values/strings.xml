@@ -230,5 +230,4 @@
     <string name="delete_track_queue_conf">"Delete '%1$s' from the queue?"</string>
     <string name="removed_track_from_playlist">"Removed track from '%1$s'"</string>
     <string name="error_removing_track">Error removing track</string>
-    <string name="deleted_playlist">"Deleted playlist '%1$s'"</string>
 </resources>

@@ -22,9 +22,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
-import android.support.v4.media.session.PlaybackStateCompat
-import android.support.v4.media.session.MediaControllerCompat
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import android.support.v4.media.session.PlaybackStateCompat // FIX: Import
+import androidx.localbroadcastmanager.content.LocalBroadcastManager // FIX: Import
 import android.util.Log
 import android.view.LayoutInflater // Added import
 import android.view.View
@@ -54,11 +53,11 @@ import com.maestrotap.app.MusicService.Companion.ACTION_DISARM_SWITCH
 import com.maestrotap.app.MusicService.Companion.ACTION_SEEK_TO
 import com.maestrotap.app.MusicService.Companion.EXTRA_POSITION_MS
 
-import java.util.Collections
+import java.util.Collections // Import Collections
 import java.util.Locale
 import android.os.Handler
 import android.os.Looper
-import android.content.BroadcastReceiver
+import android.content.BroadcastReceiver // Import BroadcastReceiver
 import android.view.WindowManager
 import com.maestrotap.app.databinding.ActivityMainBinding
 import androidx.compose.runtime.*
@@ -66,52 +65,6 @@ import androidx.compose.runtime.*
 class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionListener, TrackMoveListener {
 
     private lateinit var binding: ActivityMainBinding
-    private var mediaController: MediaControllerCompat? = null
-
-    private val connection = object : android.content.ServiceConnection {
-        override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {
-            val binder = service as? MusicService.MusicBinder
-            if (binder != null) {
-                val controller = MediaControllerCompat(this@MainActivity, binder.getSessionToken())
-                mediaController = controller
-                MediaControllerCompat.setMediaController(this@MainActivity, controller)
-                controller.registerCallback(controllerCallback)
-                // Initialize UI state
-                updatePlaybackStateUI(controller.playbackState)
-            }
-        }
-        override fun onServiceDisconnected(name: android.content.ComponentName?) {
-            mediaController?.unregisterCallback(controllerCallback)
-            mediaController = null
-        }
-    }
-
-    private val controllerCallback = object : MediaControllerCompat.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackStateCompat?) {
-            updatePlaybackStateUI(state)
-        }
-        override fun onMetadataChanged(metadata: android.support.v4.media.MediaMetadataCompat?) {
-            updateHeaderText()
-        }
-    }
-
-    private fun updatePlaybackStateUI(state: PlaybackStateCompat?) {
-        val s = state?.state ?: PlaybackStateCompat.STATE_NONE
-        if (::trackListAdapter.isInitialized && activeTab == binding.tabControls) {
-            trackListAdapter.updatePlaybackState(s)
-        }
-        
-        if (s == PlaybackStateCompat.STATE_PLAYING) {
-            binding.btnToggle.text = getString(R.string.pause)
-            startSessionTimer()
-        } else {
-            binding.btnToggle.text = getString(R.string.play)
-        }
-
-        if (s == PlaybackStateCompat.STATE_STOPPED) {
-            stopSessionTimer()
-        }
-    }
 
     private val PERMISSION_REQUEST_CODE = 1
 
@@ -812,15 +765,6 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
             binding.btnSettings.setOnClickListener {
                 SettingsDialog().show(supportFragmentManager, "SettingsDialog")
-            }
-
-            binding.btnSaveViewingPlaylist.setOnClickListener {
-                viewingPlaylist?.let { pl ->
-                    if (::trackListAdapter.isInitialized && binding.trackListRecyclerView.adapter == trackListAdapter) {
-                        saveListToPlaylist(trackListAdapter.playlist, pl)
-                        Toast.makeText(this, getString(R.string.saved_changes_to_playlist, pl.name), Toast.LENGTH_SHORT).show()
-                    }
-                }
             }
 
             if (AppConfig.isMediaEnabled(this)) {
@@ -1549,6 +1493,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         }
     }
 
+
     override fun onDeletePlaylistClicked(playlist: Playlist, position: Int) {
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.delete_playlist))
@@ -1583,6 +1528,38 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             }
             .setNegativeButton(getString(R.string.cancel), null)
             .show()
+    }
+
+    override fun onDuplicatePlaylistClicked(playlist: Playlist, position: Int) {
+        if (!isProUser) {
+            Toast.makeText(this, getString(R.string.buy_pro_for_unlimited_playlists), Toast.LENGTH_SHORT).show()
+            proVersionManager.launchPurchaseFlow(this)
+            return
+        }
+
+        var newName = "${playlist.name} (Copy)"
+        var copyIndex = 2
+        while (allPlaylists.any { it.name.equals(newName, ignoreCase = true) }) {
+            newName = "${playlist.name} (Copy $copyIndex)"
+            copyIndex++
+        }
+
+        val newPlaylist = Playlist(
+            name = newName,
+            trackUris = playlist.trackUris.toMutableList()
+        )
+
+        allPlaylists.add(position + 1, newPlaylist)
+        savePlaylists(allPlaylists)
+
+        if (::playlistAdapter.isInitialized && binding.trackListRecyclerView.adapter == playlistAdapter) {
+            playlistAdapter.notifyItemInserted(position + 1)
+        }
+
+        Toast.makeText(this, getString(R.string.created_playlist, newName), Toast.LENGTH_SHORT).show()
+        if (activeTab == binding.tabPlaylists) {
+            binding.txtHeader.text = "Playlists (${allPlaylists.size})"
+        }
     }
 
     // --- FIX: Renamed function to match interface ---
@@ -1739,7 +1716,6 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         val isSelectionTab = isTracks || (isPlaylists && viewingPlaylist != null)
         binding.selectAllCheckbox.isVisible = isSelectionTab
         binding.multiSelectActionsLayout.isVisible = isSelectionTab
-        binding.btnSaveViewingPlaylist.isVisible = isPlaylists && viewingPlaylist != null
         if (isSelectionTab) {
             // Ensure selectAllCheckbox is correctly synced
             binding.selectAllCheckbox.isChecked = false 
@@ -2688,19 +2664,28 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             .show()
     }
 
-    private fun setLocale(languageCode: String) {
-        val appLocale = androidx.core.os.LocaleListCompat.forLanguageTags(languageCode)
-        androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(appLocale)
+    @Suppress("DEPRECATION")
+    fun setLocale(languageCode: String) {
+        val locale = Locale(languageCode)
+        Locale.setDefault(locale)
+        val resources = resources
+        val configuration = resources.configuration
+        configuration.setLocale(locale)
+        resources.updateConfiguration(configuration, resources.displayMetrics)
         
-        // Save the chosen language to SharedPreferences for custom initialization if needed
-        getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).edit()
-            .putString("language", languageCode)
-            .apply()
+        // Save the chosen language to SharedPreferences
+        val editor = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).edit()
+        editor.putString("language", languageCode)
+        editor.apply()
         
-        // AppCompatDelegate.setApplicationLocales might recreate the activity automatically,
-        // but manual recreate() ensures immediate consistency if it doesn't.
         recreate()
+
+        // The stray "Reproduciendo" issue is handled by updating the name in initializeActiveLists
+        // which will be called again during the recreate() lifecycle.
+        // We ensure that the primary active list's name is updated to the current locale's "Now Playing" string.
     }
+
+    @Suppress("DEPRECATION")
 
 
 
