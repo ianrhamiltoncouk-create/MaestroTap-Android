@@ -33,6 +33,8 @@ import com.maestrotap.app.getUriLabel
 
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.lifecycleScope
 
 import androidx.lifecycle.LifecycleService
 import androidx.camera.core.CameraSelector
@@ -100,6 +102,12 @@ class MusicService : LifecycleService() {
     private lateinit var audioMgr: AudioManager
     private lateinit var session: MediaSessionCompat
     private var player: MediaPlayer? = null
+    private var playerNext: MediaPlayer? = null
+    private var playerPrevious: MediaPlayer? = null
+    private var isNextPrepared = false
+    private var nextTrackId: String? = null
+    private var nextStartMs: Long = 0
+    private var nextVolume: Float = 1.0f
     private val playlistTrackIds = mutableListOf<String>()
     private var tracksCache = java.util.concurrent.ConcurrentHashMap<String, Track>()
     
@@ -110,6 +118,7 @@ class MusicService : LifecycleService() {
     private var currentRunThrough: Boolean = false
     private var currentPauseAndHold: Boolean = false
     private var currentVolume: Float = 1.0f
+    private var previousVolume: Float = 1.0f
     private var currentPairedSfxUri: String? = null
     private var hasFiredSfxForCurrentTrack: Boolean = false
     private var currentTrackTitle: String = "No track"
@@ -124,7 +133,7 @@ class MusicService : LifecycleService() {
     private var focusReq: AudioFocusRequest? = null
     private val handler = Handler(Looper.getMainLooper())
     private val positionUpdateHandler = Handler(Looper.getMainLooper())
-    private val activeSfxPlayers = mutableListOf<MediaPlayer>()
+    private val activeSfxPlayers = java.util.concurrent.CopyOnWriteArrayList<MediaPlayer>()
     private var duckingVolume: Float = 0.2f
     private var duckingSpeedMs: Long = 1200L
 
@@ -286,7 +295,7 @@ class MusicService : LifecycleService() {
                     if (it.isPlaying && !isFadingOut) {
                         val currentPos = try { it.currentPosition.toLong() } catch (_: Exception) { -1L }
                         if (currentPos >= endMs) handleTrackCompletion()
-                        else handler.postDelayed(this, (endMs - currentPos).coerceIn(50L, 500L))
+                        else handler.postDelayed(this, (endMs - currentPos).coerceIn(10L, 500L))
                     }
                 }
             }
@@ -532,20 +541,57 @@ class MusicService : LifecycleService() {
         else { currentFadedVolume = -1f; onComplete?.invoke() }
     }
 
-    private fun ensurePlayer(): Boolean {
-        if (player == null) {
-            player = MediaPlayer().apply {
-                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                setOnCompletionListener { handleTrackCompletion() }
-                setOnErrorListener { _, _, _ -> updatePlaybackState(PlaybackStateCompat.STATE_ERROR); true }
-            }
+    private fun createPlayer(): MediaPlayer {
+        return MediaPlayer().apply {
+            setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            setOnCompletionListener { handleTrackCompletion() }
+            setOnErrorListener { _, _, _ -> updatePlaybackState(PlaybackStateCompat.STATE_ERROR); true }
         }
+    }
+
+    private fun ensurePlayer(): Boolean {
+        if (player == null) player = createPlayer()
         return true
+    }
+
+    private fun preloadNextTrack() {
+        if (playlistTrackIds.isEmpty() || currentIndex + 1 >= playlistTrackIds.size) return
+        val nextIdx = currentIndex + 1
+        val nextId = playlistTrackIds[nextIdx]
+        if (nextTrackId == nextId && isNextPrepared) return
+        
+        val trackData = tracksCache[nextId] ?: applicationContext.loadTracks().find { it.id == nextId }
+        if (trackData == null || trackData.uri == null || trackData.uri!!.scheme == "maestrotap") return
+
+        try {
+            if (playerNext == null) playerNext = createPlayer()
+            playerNext?.reset()
+            playerNext?.setDataSource(applicationContext, trackData.uri!!)
+            playerNext?.setOnPreparedListener {
+                isNextPrepared = true
+                nextTrackId = nextId
+                nextStartMs = trackData.startMs
+                nextVolume = trackData.volume
+                it.setVolume(0f, 0f)
+                it.seekTo(trackData.startMs.toInt())
+            }
+            isNextPrepared = false
+            playerNext?.prepareAsync()
+        } catch (_: Exception) { isNextPrepared = false }
     }
 
     private fun handleTrackCompletion() {
         handler.removeCallbacks(endTrimChecker); hasFiredSfxForCurrentTrack = false
-        if (currentIsLooping) { player?.seekTo(currentStartMs.toInt()); player?.start(); scheduleEndTrimCheck() }
+        if (currentIsLooping) {
+            player?.let {
+                it.setVolume(0f, 0f)
+                it.seekTo(currentStartMs.toInt())
+                it.start()
+                currentFadedVolume = 0f
+                startVolumeFade(currentVolume, 50L)
+            }
+            scheduleEndTrimCheck()
+        }
         else nextInternal(currentRunThrough || isGlobalRunThroughEnabled)
     }
 
@@ -554,6 +600,23 @@ class MusicService : LifecycleService() {
         val trackId = playlistTrackIds[currentIndex.coerceIn(playlistTrackIds.indices)]
         val uri = currentTrackUri ?: return false
         if (uri.scheme == "maestrotap") { isPrepared = true; lastLoadedTrackId = trackId; updateMetadataFor(trackId); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED); return true }
+        
+        if (isNextPrepared && nextTrackId == trackId && playerNext != null) {
+            playerPrevious = player
+            player = playerNext
+            playerNext = null // Will be recreated by preload
+            isNextPrepared = false
+            nextTrackId = null
+            isPrepared = true
+            lastLoadedTrackId = trackId
+            updateMetadataFor(trackId)
+            val pr = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+            if (pr.getBoolean("mute_phone_audio", false)) player?.setVolume(0f,0f) else player?.setVolume(0f, 0f)
+            updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+            preloadNextTrack()
+            return true
+        }
+
         ensurePlayer(); val p = player ?: return false
         if (isPrepared && lastLoadedTrackId == trackId) {
             val pr = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
@@ -565,7 +628,9 @@ class MusicService : LifecycleService() {
             isPrepared = true; lastLoadedTrackId = trackId; updateMetadataFor(trackId); p.seekTo(currentStartMs.toInt())
             val pr = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
             if (pr.getBoolean("mute_phone_audio", false)) p.setVolume(0f,0f) else p.setVolume(currentVolume, currentVolume)
-            updatePlaybackState(PlaybackStateCompat.STATE_PAUSED); true
+            updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
+            preloadNextTrack()
+            true
         } catch (_: Exception) { isPrepared = false; updatePlaybackState(PlaybackStateCompat.STATE_ERROR); false }
     }
 
@@ -639,7 +704,40 @@ class MusicService : LifecycleService() {
             sendCameraCommand("PLAY_AUDIO::$currentTrackTitle")
         }
         if (currentTrackUri?.scheme == "maestrotap") { executeMediaCue(currentTrackUri!!); if (currentLinkNext) { if (currentLinkDelayMs > 0) handler.postDelayed({ nextInternal(true) }, currentLinkDelayMs) else nextInternal(true) } else if (currentRunThrough || isGlobalRunThroughEnabled) nextInternal(true) else nextInternal(false); return }
-        player?.let { if (prefs.getBoolean("mute_phone_audio", false)) it.setVolume(0f, 0f) else if (currentFadedVolume < 0f) it.setVolume(currentVolume, currentVolume); it.start(); updatePlaybackState(PlaybackStateCompat.STATE_PLAYING); scheduleEndTrimCheck(); positionUpdateHandler.removeCallbacks(positionUpdater); positionUpdateHandler.post(positionUpdater) }
+        
+        // Handle Crossfade: Fade out the previous player if it's still making sound
+        playerPrevious?.let { prev ->
+            try {
+                if (prev.isPlaying) {
+                    android.animation.ValueAnimator.ofFloat(previousVolume, 0f).apply {
+                        duration = 150 // Slightly longer overlap
+                        addUpdateListener { animator -> try { prev.setVolume(animator.animatedValue as Float, animator.animatedValue as Float) } catch (_: Exception) {} }
+                        addListener(object : android.animation.AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(a: android.animation.Animator) {
+                                try { prev.stop(); prev.reset() } catch (_: Exception) {}
+                            }
+                        })
+                    }.start()
+                } else {
+                    prev.reset()
+                }
+            } catch (_: Exception) {}
+        }
+
+        player?.let {
+            if (prefs.getBoolean("mute_phone_audio", false)) {
+                it.setVolume(0f, 0f)
+            } else {
+                it.setVolume(0f, 0f)
+                currentFadedVolume = 0f
+                startVolumeFade(currentVolume, 50L)
+            }
+            it.start()
+            updatePlaybackState(PlaybackStateCompat.STATE_PLAYING)
+            scheduleEndTrimCheck()
+            positionUpdateHandler.removeCallbacks(positionUpdater)
+            positionUpdateHandler.post(positionUpdater)
+        }
     }
 
     private fun pauseInternal(withFade: Boolean, autoQueue: Boolean) {
@@ -684,8 +782,9 @@ class MusicService : LifecycleService() {
         if (getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).getBoolean("network_play_enabled", false)) sendCameraCommand("STOP_AUDIO")
         if (stopCamera) { stopStreamInBackground(); sendCameraCommand("STOP_CAMERA", 0); lastCameraTargetId = -1 }
         try { player?.let { if (it.isPlaying || isPrepared) it.stop() } } catch (_: Exception) {}
+        try { playerNext?.let { if (it.isPlaying || isNextPrepared) it.stop() } } catch (_: Exception) {}
         activeSfxPlayers.forEach { try { it.stop(); it.release() } catch(_: Exception) {} }; activeSfxPlayers.clear()
-        isPrepared = false; updatePlaybackState(PlaybackStateCompat.STATE_STOPPED); if (stopCamera) stopStreamInBackground()
+        isPrepared = false; isNextPrepared = false; updatePlaybackState(PlaybackStateCompat.STATE_STOPPED); if (stopCamera) stopStreamInBackground()
     }
 
     private fun seekInternal(pos: Long) {
@@ -713,11 +812,15 @@ class MusicService : LifecycleService() {
         }
     }
 
-    private fun nextInternal(autoStart: Boolean) { if (playlistTrackIds.isEmpty()) return; if (!advanceIndex(1)) { stopInternal(true); return }; releasePlayer(); loadPropertiesForCurrentIndex(); resetVolumeState(); if (autoStart) playInternal(false) else { prepareIfNeeded(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED) } }
-    private fun prevInternal(autoStart: Boolean) { if (playlistTrackIds.isEmpty()) return; if (!advanceIndex(-1)) { stopInternal(true); return }; releasePlayer(); loadPropertiesForCurrentIndex(); resetVolumeState(); if (autoStart) playInternal(false) else { prepareIfNeeded(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED) } }
+    private fun nextInternal(autoStart: Boolean) { if (playlistTrackIds.isEmpty()) return; previousVolume = currentVolume; if (!advanceIndex(1)) { stopInternal(true); return }; isPrepared = false; loadPropertiesForCurrentIndex(); resetVolumeState(resetPlayerVolume = !autoStart); if (autoStart) playInternal(false) else { prepareIfNeeded(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED) } }
+    private fun prevInternal(autoStart: Boolean) { if (playlistTrackIds.isEmpty()) return; previousVolume = currentVolume; if (!advanceIndex(-1)) { stopInternal(true); return }; isPrepared = false; loadPropertiesForCurrentIndex(); resetVolumeState(resetPlayerVolume = !autoStart); if (autoStart) playInternal(false) else { prepareIfNeeded(); updatePlaybackState(PlaybackStateCompat.STATE_PAUSED) } }
     private fun loadInitialSettingsFromPrefs() { val p = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE); fadeDurationMillis = (p.getFloat("fade_duration_s", 3.0f) * 1000).toLong().coerceAtLeast(100L); loadPropertiesForCurrentIndex() }
     private fun advanceIndex(delta: Int): Boolean { val n = currentIndex + delta; return if (n in playlistTrackIds.indices) { currentIndex = n; updateCurrentIndexInPrefs(); true } else false }
-    private fun releasePlayer() { try { player?.let { if (it.isPlaying) it.stop(); it.release() } } catch (_: Exception) {}; player = null; isPrepared = false; lastLoadedTrackId = null }
+    private fun releasePlayer() {
+        try { player?.let { it.setVolume(0f, 0f); if (it.isPlaying) it.stop(); it.release() } } catch (_: Exception) {}
+        try { playerNext?.let { it.setVolume(0f, 0f); if (it.isPlaying) it.stop(); it.release() } } catch (_: Exception) {}
+        player = null; playerNext = null; isPrepared = false; isNextPrepared = false; lastLoadedTrackId = null; nextTrackId = null
+    }
     private fun updatePlaybackState(state: Int) {
         val actions = PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_STOP or PlaybackStateCompat.ACTION_SKIP_TO_NEXT or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SEEK_TO
         session.setPlaybackState(PlaybackStateCompat.Builder().setActions(actions).setState(state, player?.currentPosition?.toLong() ?: 0L, 1.0f).build())
@@ -748,10 +851,43 @@ class MusicService : LifecycleService() {
         if (uri == null) { onC?.invoke(); return }
         val pr = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
         if (pr.getBoolean("network_play_enabled", false)) sendCameraCommand("PLAY_SFX::${getUriLabel(Uri.parse(uri))}")
-        try {
-            val sfx = MediaPlayer().apply { setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()); setDataSource(applicationContext, Uri.parse(uri)); val fv = if (pr.getBoolean("mute_phone_audio", false)) 0f else vol; setVolume(fv, fv); setLooping(false); setOnPreparedListener { it.start() }; setOnCompletionListener { activeSfxPlayers.remove(it); it.release(); onC?.invoke() }; setOnErrorListener { mp, _, _ -> activeSfxPlayers.remove(mp); mp.release(); onC?.invoke(); true } }
-            activeSfxPlayers.add(sfx); sfx.prepareAsync()
-        } catch (_: Exception) { onC?.invoke() }
+        
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val sfx = MediaPlayer().apply { 
+                    setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                    setDataSource(applicationContext, Uri.parse(uri))
+                    val fv = if (pr.getBoolean("mute_phone_audio", false)) 0f else vol
+                    setVolume(0f, 0f)
+                    setLooping(false)
+                    setOnPreparedListener { 
+                        it.start()
+                        handler.post {
+                            ValueAnimator.ofFloat(0f, fv).apply {
+                                duration = 50
+                                addUpdateListener { animator -> try { it.setVolume(animator.animatedValue as Float, animator.animatedValue as Float) } catch (_: Exception) {} }
+                            }.start()
+                        }
+                    }
+                    setOnCompletionListener { 
+                        activeSfxPlayers.remove(it)
+                        it.release()
+                        onC?.invoke()
+                    }
+                    setOnErrorListener { mp, _, _ -> 
+                        activeSfxPlayers.remove(mp)
+                        mp.release()
+                        onC?.invoke()
+                        true 
+                    }
+                }
+                activeSfxPlayers.add(sfx)
+                sfx.prepareAsync()
+            } catch (e: Exception) {
+                Log.e(TAG, "Error firing SFX: ${e.message}")
+                handler.post { onC?.invoke() }
+            }
+        }
     }
 
     private fun adjustVolume(dir: Int) { 
