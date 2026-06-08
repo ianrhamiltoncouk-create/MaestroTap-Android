@@ -519,6 +519,7 @@ class MusicService : LifecycleService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (Build.VERSION.SDK_INT >= 26) updateForegroundType(streamState == StreamState.STREAMING)
         super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
             Intent.ACTION_MEDIA_BUTTON -> MediaButtonReceiver.handleIntent(session, intent)
