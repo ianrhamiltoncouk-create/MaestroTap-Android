@@ -121,11 +121,11 @@ class MusicService : LifecycleService() {
     private var previousVolume: Float = 1.0f
     private var currentPairedSfxUri: String? = null
     private var currentPairedSfxUris = mutableListOf<String>()
-    private var hasFiredSfxForCurrentTrack: Boolean = false
     private var currentTrackTitle: String = "No track"
     private var currentTrackUri: Uri? = null
     private var currentLinkNext = false
     private var currentLinkDelayMs = 0L
+    private var nextPairedSfxIndex = 0
 
     private var talkOverBedPlayer: MediaPlayer? = null
     private var talkOverBedVolume: Float = 1.0f
@@ -441,19 +441,28 @@ class MusicService : LifecycleService() {
                     } else playInternal(false)
                 }
                 override fun onPause() {
-                    if (currentPairedSfxUris.isNotEmpty() && !hasFiredSfxForCurrentTrack) {
-                        hasFiredSfxForCurrentTrack = true
-                        duckMusicThreaded() 
-                        fun playSfxAtIndex(idx: Int) {
-                            if (idx >= currentPairedSfxUris.size) {
-                                pauseInternal(withFade = false, autoQueue = false)
-                                return
+                    if (currentPairedSfxUris.isNotEmpty() && nextPairedSfxIndex < currentPairedSfxUris.size) {
+                        duckMusicThreaded()
+                        if (currentLinkNext) {
+                            // AUTO-TRIGGER ALL REMAINING
+                            fun playSfxAtIndex(idx: Int) {
+                                if (idx >= currentPairedSfxUris.size) {
+                                    nextPairedSfxIndex = currentPairedSfxUris.size
+                                    unduckMusicThreaded()
+                                    return
+                                }
+                                fireSfx(currentPairedSfxUris[idx], 1.0f) {
+                                    playSfxAtIndex(idx + 1)
+                                }
                             }
-                            fireSfx(currentPairedSfxUris[idx], 1.0f) {
-                                playSfxAtIndex(idx + 1)
+                            playSfxAtIndex(nextPairedSfxIndex)
+                        } else {
+                            // MANUAL TRIGGER ONE BY ONE
+                            fireSfx(currentPairedSfxUris[nextPairedSfxIndex], 1.0f) {
+                                nextPairedSfxIndex++
+                                unduckMusicThreaded()
                             }
                         }
-                        playSfxAtIndex(0)
                     } else {
                         pauseInternal(withFade = true, autoQueue = true)
                     }
@@ -590,7 +599,7 @@ class MusicService : LifecycleService() {
                             currentPairedSfxUris.addAll(it)
                         }
                     }
-                    hasFiredSfxForCurrentTrack = false
+                    nextPairedSfxIndex = 0
                     playInternal(false)
                 }
             }
@@ -616,7 +625,7 @@ class MusicService : LifecycleService() {
                                 currentPairedSfxUris.addAll(it)
                             }
                         }
-                        hasFiredSfxForCurrentTrack = false
+                        nextPairedSfxIndex = 0
                         prepareIfNeeded()
                         updatePlaybackState(PlaybackStateCompat.STATE_PAUSED)
                     }
@@ -803,7 +812,7 @@ class MusicService : LifecycleService() {
 
     private fun handleTrackCompletion() {
         handler.removeCallbacks(endTrimChecker)
-        hasFiredSfxForCurrentTrack = false
+        nextPairedSfxIndex = 0
         player = null
         isPrepared = false
         val bed = talkOverBedPlayer
@@ -1005,7 +1014,7 @@ class MusicService : LifecycleService() {
 
                 currentLinkNext = trackData.linkNext
                 currentLinkDelayMs = trackData.linkDelayMs
-                hasFiredSfxForCurrentTrack = false
+                nextPairedSfxIndex = 0
                 val urisCopy = ArrayList(trackData.pairedSfxUris)
                 urisCopy.forEach { preloadSfx(it) }
             } else {
