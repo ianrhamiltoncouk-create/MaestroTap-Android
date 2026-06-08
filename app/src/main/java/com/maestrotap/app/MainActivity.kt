@@ -609,7 +609,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
         if (hasBluetoothLE()) {
             try {
-                Flic2Manager.initAndGetInstance(this, Handler(Looper.getMainLooper()))
+                Flic2Manager.initAndGetInstance(applicationContext, Handler(Looper.getMainLooper()))
                 if (Flic2Manager.getInstance().buttons.isNotEmpty()) {
                     ContextCompat.startForegroundService(this, Intent(this, Flic2SampleService::class.java))
                 }
@@ -1031,10 +1031,13 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     override fun onDestroy() {
         super.onDestroy()
         try {
+            stopSessionTimer()
+            sessionTimerHandler.removeCallbacksAndMessages(null)
+            handler.removeCallbacksAndMessages(null)
             unregisterReceiver(switchReceiver)
             LocalBroadcastManager.getInstance(this).unregisterReceiver(playbackStateReceiver)
         } catch (e: Exception) {
-            Log.w("MainActivity", "Error unregistering receiver: ${e.message}")
+            Log.w("MainActivity", "Error in onDestroy cleanup: ${e.message}")
         }
     }
 

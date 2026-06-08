@@ -218,7 +218,7 @@ class MusicService : LifecycleService() {
     }
 
     private fun startStreamInBackground(host: String): Job {
-        return kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+        return lifecycleScope.launch {
             synchronized(this@MusicService) {
                 if (streamState != StreamState.IDLE) return@launch
                 streamState = StreamState.CONNECTING
@@ -252,7 +252,7 @@ class MusicService : LifecycleService() {
     }
 
     private fun stopStreamInBackground(): Job {
-        return kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+        return lifecycleScope.launch {
             synchronized(this@MusicService) {
                 if (streamState == StreamState.IDLE || streamState == StreamState.STOPPING) return@launch
                 streamState = StreamState.STOPPING
@@ -725,6 +725,7 @@ class MusicService : LifecycleService() {
         session.release()
         stopStreamInBackground()
         cameraExecutor.shutdown()
+        try { networkListenerSocket?.close() } catch (_: Exception) {}
     }
 
     private fun resetVolumeState(resetPlayerVolume: Boolean = true) {
