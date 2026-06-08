@@ -1103,19 +1103,41 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     inner class SfxBlockAdapter(
         private val uris: MutableList<String>,
         private val names: MutableList<String>,
+        private val volumes: MutableList<Float>,
         private val onUpdated: () -> Unit
     ) : RecyclerView.Adapter<SfxBlockAdapter.SfxViewHolder>() {
         inner class SfxViewHolder(v: View) : RecyclerView.ViewHolder(v) {
             val tvName: TextView = v.findViewById(R.id.tvSfxName)
             val btnRemove: ImageView = v.findViewById(R.id.btnRemoveSfx)
+            val sbVolume: SeekBar = v.findViewById(R.id.sbSfxVolume)
+            val tvVolLabel: TextView = v.findViewById(R.id.tvSfxVolLabel)
         }
         override fun onCreateViewHolder(p: ViewGroup, t: Int) = SfxViewHolder(LayoutInflater.from(p.context).inflate(R.layout.item_sfx_block, p, false))
         override fun onBindViewHolder(h: SfxViewHolder, p: Int) {
             h.tvName.text = names.getOrNull(p) ?: "Unknown SFX"
+            val vol = volumes.getOrNull(p) ?: 1.0f
+            h.sbVolume.progress = (vol * 100).toInt()
+            h.tvVolLabel.text = "Vol: ${(vol * 100).toInt()}%"
+
+            h.sbVolume.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        val pos = h.bindingAdapterPosition
+                        if (pos != RecyclerView.NO_POSITION) {
+                            volumes[pos] = progress / 100f
+                            h.tvVolLabel.text = "Vol: $progress%"
+                            onUpdated()
+                        }
+                    }
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+
             h.btnRemove.setOnClickListener {
                 val pos = h.bindingAdapterPosition
                 if (pos != RecyclerView.NO_POSITION) {
-                    uris.removeAt(pos); names.removeAt(pos)
+                    uris.removeAt(pos); names.removeAt(pos); volumes.removeAt(pos)
                     notifyItemRemoved(pos); onUpdated()
                 }
             }
@@ -1124,6 +1146,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         fun moveItem(from: Int, to: Int) {
             val u = uris.removeAt(from); uris.add(to, u)
             val n = names.removeAt(from); names.add(to, n)
+            val v = volumes.removeAt(from); volumes.add(to, v)
             notifyItemMoved(from, to); onUpdated()
         }
     }
@@ -1151,8 +1174,11 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         // Setup SFX Adapter and RecyclerView
         val sfxUris = track.pairedSfxUris.toMutableList()
         val sfxNames = track.pairedSfxNames.toMutableList()
+        val sfxVolumes = track.pairedSfxVolumes.toMutableList()
+        // Ensure volumes list matches URIs
+        while (sfxVolumes.size < sfxUris.size) sfxVolumes.add(1.0f)
 
-        val sfxAdapter = SfxBlockAdapter(sfxUris, sfxNames) {
+        val sfxAdapter = SfxBlockAdapter(sfxUris, sfxNames, sfxVolumes) {
             // Updated locally
         }
         rvPairedSfx.layoutManager = LinearLayoutManager(this)
@@ -1244,6 +1270,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             // Save track specific linking and REORDERED SFX
             track.pairedSfxUris.clear(); track.pairedSfxUris.addAll(sfxUris)
             track.pairedSfxNames.clear(); track.pairedSfxNames.addAll(sfxNames)
+            track.pairedSfxVolumes.clear(); track.pairedSfxVolumes.addAll(sfxVolumes)
 
             if (track.pairedSfxUris.isNotEmpty()) {
                 track.pairedSfxUri = track.pairedSfxUris[0]

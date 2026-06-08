@@ -121,6 +121,7 @@ class MusicService : LifecycleService() {
     private var previousVolume: Float = 1.0f
     private var currentPairedSfxUri: String? = null
     private var currentPairedSfxUris = mutableListOf<String>()
+    private var currentPairedSfxVolumes = mutableListOf<Float>()
     private var currentTrackTitle: String = "No track"
     private var currentTrackUri: Uri? = null
     private var currentLinkNext = false
@@ -451,14 +452,16 @@ class MusicService : LifecycleService() {
                                     unduckMusicThreaded()
                                     return
                                 }
-                                fireSfx(currentPairedSfxUris[idx], 1.0f) {
+                                val vol = currentPairedSfxVolumes.getOrNull(idx) ?: 1.0f
+                                fireSfx(currentPairedSfxUris[idx], vol) {
                                     playSfxAtIndex(idx + 1)
                                 }
                             }
                             playSfxAtIndex(nextPairedSfxIndex)
                         } else {
                             // MANUAL TRIGGER ONE BY ONE
-                            fireSfx(currentPairedSfxUris[nextPairedSfxIndex], 1.0f) {
+                            val vol = currentPairedSfxVolumes.getOrNull(nextPairedSfxIndex) ?: 1.0f
+                            fireSfx(currentPairedSfxUris[nextPairedSfxIndex], vol) {
                                 nextPairedSfxIndex++
                                 unduckMusicThreaded()
                             }
@@ -1011,6 +1014,8 @@ class MusicService : LifecycleService() {
                 currentPairedSfxUri = trackData.pairedSfxUri
                 currentPairedSfxUris.clear()
                 currentPairedSfxUris.addAll(trackData.pairedSfxUris)
+                currentPairedSfxVolumes.clear()
+                currentPairedSfxVolumes.addAll(trackData.pairedSfxVolumes)
 
                 currentLinkNext = trackData.linkNext
                 currentLinkDelayMs = trackData.linkDelayMs

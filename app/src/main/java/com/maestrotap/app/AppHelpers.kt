@@ -24,6 +24,7 @@ data class Track(
     var pairedSfxName: String? = null,
     var pairedSfxUris: MutableList<String> = mutableListOf(),
     var pairedSfxNames: MutableList<String> = mutableListOf(),
+    var pairedSfxVolumes: MutableList<Float> = mutableListOf(),
     var cameraCommand: Int = 0, // 0: None, 1: ON, 2: OFF
     var cameraTargetId: Int = 0, // 0: Broadcast, 1-N: Specific Camera
     var linkNext: Boolean = false, // Link to trigger the next track simultaneously
@@ -46,6 +47,7 @@ data class Track(
             putOpt("pairedSfxName", pairedSfxName)
             put("pairedSfxUris", JSONArray(pairedSfxUris))
             put("pairedSfxNames", JSONArray(pairedSfxNames))
+            put("pairedSfxVolumes", JSONArray(pairedSfxVolumes))
             put("cameraCommand", cameraCommand)
             put("cameraTargetId", cameraTargetId)
             put("linkNext", linkNext)
@@ -69,6 +71,14 @@ data class Track(
                     val arr = json.getJSONArray("pairedSfxNames")
                     for (i in 0 until arr.length()) sfxNames.add(arr.getString(i))
                 }
+                val sfxVolumes = mutableListOf<Float>()
+                if (json.has("pairedSfxVolumes")) {
+                    val arr = json.getJSONArray("pairedSfxVolumes")
+                    for (i in 0 until arr.length()) sfxVolumes.add(arr.optDouble(i, 1.0).toFloat())
+                }
+                // Backwards compatibility: fill with 1.0 if volumes list is shorter than URIs
+                while (sfxVolumes.size < sfxUris.size) sfxVolumes.add(1.0f)
+
                 Track(
                     uri = uri,
                     title = json.optString("title", context.getUriLabel(uri)),
@@ -83,6 +93,7 @@ data class Track(
                     pairedSfxName = if (json.has("pairedSfxName")) json.getString("pairedSfxName") else null,
                     pairedSfxUris = sfxUris,
                     pairedSfxNames = sfxNames,
+                    pairedSfxVolumes = sfxVolumes,
                     cameraCommand = json.optInt("cameraCommand", 0),
                     cameraTargetId = json.optInt("cameraTargetId", 0),
                     linkNext = json.optBoolean("linkNext", false),
