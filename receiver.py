@@ -320,30 +320,37 @@ class ReceiverApp:
             self.root.lift()
 
     def _stop_processes_surgical(self):
-        """Kills tracked processes immediately and also cleans up any orphaned ffplay instances."""
+        """Kills tracked processes immediately and also cleans up any orphaned instances."""
+        print("[PROCESS] Surgical stop initiated.", flush=True)
         for p_attr in ['ffplay_proc', 'stream_proc', 'ppt_proc']:
             proc = getattr(self, p_attr)
             if proc:
                 try:
-                    print(f"[PROCESS] Killing {p_attr} surgical (PID: {proc.pid})", flush=True)
+                    print(f"[PROCESS] Killing {p_attr} (PID: {proc.pid})", flush=True)
+                    # Try direct kill first
+                    try: os.kill(proc.pid, 9)
+                    except: pass
+                    # Then tree kill
                     subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW if sys.platform.startswith('win') else 0)
-                except: pass
+                except Exception as e: print(f"[PROCESS] Kill error: {e}", flush=True)
                 setattr(self, p_attr, None)
             
-        # Nuclear cleanup: Kill any and all ffplay instances by name just to be 100% sure
-        try:
-            cf = subprocess.CREATE_NO_WINDOW if sys.platform.startswith('win') else 0
-            subprocess.run(["taskkill", "/F", "/IM", "ffplay.exe"], capture_output=True, creationflags=cf)
-        except: pass
+        # Nuclear cleanup: Kill any and all instances by name
+        for target in ["ffplay.exe", "ffplay", "POWERPNT.EXE", "POWERPNT"]:
+            try:
+                cf = subprocess.CREATE_NO_WINDOW if sys.platform.startswith('win') else 0
+                subprocess.run(["taskkill", "/F", "/T", "/IM", target], capture_output=True, creationflags=cf)
+            except: pass
 
-        # Nuclear fallback for PowerPoint specifically since it loves to hang
-        threading.Thread(target=self._nuclear_kill_ppt, daemon=True).start()
+        # Nuclear fallback for PowerPoint (delayed)
+        threading.Timer(1.0, self._nuclear_kill_ppt).start()
 
     def _nuclear_kill_ppt(self):
-        try:
-            cf = subprocess.CREATE_NO_WINDOW if sys.platform.startswith('win') else 0
-            subprocess.run(["taskkill", "/F", "/IM", "POWERPNT.EXE"], capture_output=True, creationflags=cf)
-        except: pass
+        for target in ["POWERPNT.EXE", "POWERPNT", "ffplay.exe", "ffplay"]:
+            try:
+                cf = subprocess.CREATE_NO_WINDOW if sys.platform.startswith('win') else 0
+                subprocess.run(["taskkill", "/F", "/T", "/IM", target], capture_output=True, creationflags=cf)
+            except: pass
 
     def clear_stage(self):
         """Prepares stage for new content by killing old ones surgically."""

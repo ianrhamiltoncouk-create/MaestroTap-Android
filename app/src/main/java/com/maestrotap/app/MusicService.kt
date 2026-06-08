@@ -1116,10 +1116,17 @@ class MusicService : LifecycleService() {
     private fun stopInternal(stopCamera: Boolean = true) {
         handler.removeCallbacks(endTrimChecker)
         positionUpdateHandler.removeCallbacks(positionUpdater)
-        if (getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).getBoolean("network_play_enabled", false)) sendCameraCommand("STOP_AUDIO")
+        
+        val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("network_play_enabled", false)) {
+            sendCameraCommand("STOP_AUDIO")
+        }
+        
+        // ALWAYS send a STOP_CAMERA command during global stop to ensure PC receiver clears video stage
+        sendCameraCommand("STOP_CAMERA", 0)
+        
         if (stopCamera) {
             stopStreamInBackground()
-            sendCameraCommand("STOP_CAMERA", 0)
             lastCameraTargetId = -1
         }
         try { player?.let { if (it.isPlaying || isPrepared) it.stop() } } catch (_: Exception) {}
