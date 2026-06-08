@@ -1,12 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
 
-
 a = Analysis(
-    ['C:\\Users\\vida_\\AndroidStudioProjects\\selfie cards\\receiver.py'],
+    ['receiver.py'],
     pathex=[],
-    binaries=[],
-    datas=[],
-    hiddenimports=[],
+    binaries=[
+        ('C:\\Users\\vida_\\AppData\\Local\\Programs\\Python\\Python313\\Lib\\site-packages\\pyzbar\\libiconv.dll', 'pyzbar'),
+        ('C:\\Users\\vida_\\AppData\\Local\\Programs\\Python\\Python313\\Lib\\site-packages\\pyzbar\\libzbar-64.dll', 'pyzbar')
+    ],
+    datas=[('ffplay.exe', '.')],
+    hiddenimports=['cv2', 'pyzbar', 'pyvirtualcam', 'numpy', 'pygame', 'pygame.mixer', 'qrcode'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

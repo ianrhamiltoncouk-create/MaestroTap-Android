@@ -1,6 +1,7 @@
 package com.maestrotap.app
 
 import android.content.Context
+import android.net.Uri
 import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
@@ -74,6 +75,8 @@ class TrackListAdapter(
         val cueControlsContainer: LinearLayout? = view.findViewById(R.id.cueControlsContainer)
         val btnCueActionToggle: ImageButton? = view.findViewById(R.id.btnCueActionToggle)
         val btnCueTarget: Button? = view.findViewById(R.id.btnCueTarget)
+        val btnLinkNext: ImageButton? = view.findViewById(R.id.btnLinkNext)
+        val btnDeleteCue: ImageButton? = view.findViewById(R.id.btnDeleteCue)
         val btnExpandCueSettings: ImageButton? = view.findViewById(R.id.btnExpandCueSettings)
         val cueSettingsLayout: LinearLayout? = view.findViewById(R.id.cueSettingsLayout)
         val textCueDelayLabel: TextView? = view.findViewById(R.id.textCueDelayLabel)
@@ -195,8 +198,11 @@ class TrackListAdapter(
         
         var titleColor = if (isCurrent) whiteColor else defaultTextColor
         if (isCue) {
-            if (track.title.contains("START", ignoreCase = true)) titleColor = startColor
-            else if (track.title.contains("STOP", ignoreCase = true)) titleColor = stopColor
+            val isStart = track.title.contains("START", ignoreCase = true)
+            val isStop = track.title.contains("STOP", ignoreCase = true)
+            
+            if (isStart) titleColor = startColor
+            else if (isStop) titleColor = stopColor
         }
 
         // Checkbox management
@@ -225,7 +231,6 @@ class TrackListAdapter(
         holder.titleTextView?.translationX = 0f
         
         holder.titleTextView?.setTextColor(titleColor)
-        holder.btnCueActionToggle?.colorFilter = null // CLEAR COLOR FILTER BY DEFAULT
         
         if (isCue) {
             // SHOW ONLY CUE CONTROLS
@@ -244,7 +249,49 @@ class TrackListAdapter(
             }
             holder.btnCueActionToggle?.setImageResource(iconRes)
             
-            holder.btnCueActionToggle?.setColorFilter(grayColor, PorterDuff.Mode.SRC_IN)
+            val isStart = track.title.contains("START", ignoreCase = true)
+            val isStop = track.title.contains("STOP", ignoreCase = true)
+            val iconColor = if (isStart) startColor else if (isStop) stopColor else grayColor
+            holder.btnCueActionToggle?.setColorFilter(iconColor, PorterDuff.Mode.SRC_IN)
+            
+            holder.btnCueTarget?.setOnClickListener {
+                val tid = track.uri.pathSegments.getOrNull(1) ?: "0"
+                val currentId = tid.toIntOrNull() ?: 0
+                val nextId = (currentId + 1) % 9 // 0 to 8
+                val action = track.uri.pathSegments.getOrNull(0) ?: "start"
+                track.uri = Uri.parse("maestrotap://$type/$action/$nextId")
+                track.title = "[${type.uppercase()} ${if(nextId==0)"ALL" else nextId} ${action.uppercase()}] Media Cue"
+                holder.btnCueTarget?.text = if (nextId == 0) "ALL" else nextId.toString()
+                holder.titleTextView?.text = track.title
+                
+                // Update color immediately
+                if (track.title.contains("START", ignoreCase = true)) holder.titleTextView?.setTextColor(startColor)
+                else if (track.title.contains("STOP", ignoreCase = true)) holder.titleTextView?.setTextColor(stopColor)
+                
+                // NOTIFY LISTENER TO SAVE
+                listener.onTrackUpdated(holder.bindingAdapterPosition, track)
+            }
+
+            // SIMULTANEOUS LINK (Sideways V)
+            val purpleColor = ContextCompat.getColor(context, R.color.purple_button)
+            val grayColor = ContextCompat.getColor(context, R.color.light_gray)
+            holder.btnLinkNext?.visibility = View.VISIBLE
+            holder.btnLinkNext?.colorFilter = PorterDuffColorFilter(if (track.linkNext) purpleColor else grayColor, PorterDuff.Mode.SRC_IN)
+            holder.btnLinkNext?.setOnClickListener {
+                track.linkNext = !track.linkNext
+                notifyItemChanged(holder.bindingAdapterPosition, "STATE_UPDATE")
+                listener.onTrackUpdated(holder.bindingAdapterPosition, track)
+            }
+
+            // DELETE CUE (Rubbish Bin)
+            holder.btnDeleteCue?.visibility = View.VISIBLE
+            holder.btnDeleteCue?.setOnClickListener {
+                val pos = holder.bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    listener.onTrackDeleteClicked(pos)
+                }
+            }
+
             holder.btnExpandCueSettings?.setColorFilter(grayColor, PorterDuff.Mode.SRC_IN)
             
             // HIDE ALL AUDIO ELEMENTS
@@ -254,9 +301,9 @@ class TrackListAdapter(
             holder.seekBarContainer?.visibility = View.GONE
             holder.trimControlsLayout?.visibility = View.GONE
             holder.volumeControlsLayout?.visibility = View.GONE
-            holder.btnLinkSfx?.visibility = View.GONE
             holder.btnLoop?.visibility = View.GONE
             holder.btnRunThrough?.visibility = View.GONE
+            holder.btnLinkSfx?.visibility = View.GONE
         } else {
             // HIDE CUE CONTROLS
             holder.cueControlsContainer?.visibility = View.GONE
@@ -319,6 +366,7 @@ class TrackListAdapter(
         holder.trackControlsContainer?.visibility = View.VISIBLE
         
         if (isCue) {
+            holder.trackControlsContainer?.visibility = View.GONE
             holder.btnExpandTrim?.visibility = View.GONE
             holder.btnExpandVolume?.visibility = View.GONE
             holder.btnLinkSfx?.visibility = View.GONE
@@ -328,6 +376,7 @@ class TrackListAdapter(
             holder.trimControlsLayout?.visibility = View.GONE
             holder.volumeControlsLayout?.visibility = View.GONE
         } else {
+            holder.trackControlsContainer?.visibility = View.VISIBLE
             holder.btnExpandTrim?.visibility = View.VISIBLE
             holder.btnExpandVolume?.visibility = View.VISIBLE
             holder.btnLinkSfx?.visibility = View.VISIBLE
