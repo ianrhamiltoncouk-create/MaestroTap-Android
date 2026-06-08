@@ -190,6 +190,14 @@ class TrackListAdapter(
         val grayColor = ContextCompat.getColor(context, R.color.light_gray)
 
         val isCue = track.uri.scheme == "maestrotap"
+        val startColor = ContextCompat.getColor(context, R.color.green_button)
+        val stopColor = ContextCompat.getColor(context, R.color.red_error)
+        
+        var titleColor = if (isCurrent) whiteColor else defaultTextColor
+        if (isCue) {
+            if (track.title.contains("START", ignoreCase = true)) titleColor = startColor
+            else if (track.title.contains("STOP", ignoreCase = true)) titleColor = stopColor
+        }
 
         // Checkbox management
         val showCheckbox = (mode != AdapterMode.NOW_PLAYING && mode != AdapterMode.STAGING)
@@ -215,12 +223,29 @@ class TrackListAdapter(
         holder.itemContainer?.setBackgroundColor(if (isCurrent) playingColor else if (isCue) cueBgColor else defaultColor)
         holder.titleTextView?.alpha = 1.0f
         holder.titleTextView?.translationX = 0f
-        holder.titleTextView?.setTextColor(if (isCurrent) whiteColor else defaultTextColor)
+        
+        holder.titleTextView?.setTextColor(titleColor)
         holder.btnCueActionToggle?.colorFilter = null // CLEAR COLOR FILTER BY DEFAULT
         
         if (isCue) {
             // SHOW ONLY CUE CONTROLS
             holder.cueControlsContainer?.visibility = View.VISIBLE
+            
+            // Set icon and target text
+            val type = track.uri.host?.lowercase() ?: "camera"
+            val targetId = track.uri.pathSegments.getOrNull(1) ?: "0"
+            holder.btnCueTarget?.text = if (targetId == "0") "ALL" else targetId
+            
+            val iconRes = when (type) {
+                "camera" -> android.R.drawable.ic_menu_camera
+                "image" -> android.R.drawable.ic_menu_gallery
+                "video" -> android.R.drawable.ic_menu_slideshow
+                else -> android.R.drawable.ic_menu_camera
+            }
+            holder.btnCueActionToggle?.setImageResource(iconRes)
+            
+            holder.btnCueActionToggle?.setColorFilter(grayColor, PorterDuff.Mode.SRC_IN)
+            holder.btnExpandCueSettings?.setColorFilter(grayColor, PorterDuff.Mode.SRC_IN)
             
             // HIDE ALL AUDIO ELEMENTS
             holder.durationTextView?.visibility = View.GONE

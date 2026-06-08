@@ -35,39 +35,6 @@ class SettingsDialog : DialogFragment() {
         super.onViewCreated(view, savedInstanceState)
 
         val prefs = requireContext().getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
-        val currentDucking = (prefs.getFloat("ducking_volume", 0.2f) * 100).toInt()
-        binding.seekBarDuckingVol.progress = currentDucking
-
-        binding.seekBarDuckingVol.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, prg: Int, fromUser: Boolean) {
-                if (fromUser) {
-                    val vol = prg / 100f
-                    prefs.edit().putFloat("ducking_volume", vol).apply()
-                    // Notify service to reload ducking volume
-                    val intent = Intent("com.maestrotap.app.action.UPDATE_DUCKING_VOL").setPackage(requireContext().packageName)
-                    requireContext().sendBroadcast(intent)
-                }
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
-        })
-
-        val currentDuckingSpeed = prefs.getInt("ducking_speed_ms", 1200)
-        binding.seekBarDuckingSpeed.progress = currentDuckingSpeed
-        binding.tvDuckingSpeedLabel.text = "FX Ducking Speed (${currentDuckingSpeed}ms)"
-
-        binding.seekBarDuckingSpeed.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, prg: Int, fromUser: Boolean) {
-                binding.tvDuckingSpeedLabel.text = "FX Ducking Speed (${prg}ms)"
-                if (fromUser) {
-                    prefs.edit().putInt("ducking_speed_ms", prg).apply()
-                    val intent = Intent("com.maestrotap.app.action.UPDATE_DUCKING_VOL").setPackage(requireContext().packageName)
-                    requireContext().sendBroadcast(intent)
-                }
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
-        })
 
         binding.btnLanguageSettings.setOnClickListener {
             (activity as? MainActivity)?.showLanguageDialog()

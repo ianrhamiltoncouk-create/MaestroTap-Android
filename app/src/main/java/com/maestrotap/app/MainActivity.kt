@@ -667,15 +667,13 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             }
 
             binding.tabMedia.setOnClickListener {    view: View ->
- 
                 if (!isProUser) {
-                    Toast.makeText(this, getString(R.string.buy_pro_for_media_features), Toast.LENGTH_SHORT).show()
-                    proVersionManager.launchPurchaseFlow(this)
+                    showTrialChoiceDialog(view as TextView)
                 } else {
                     setActiveTab(view as TextView) 
                 }
             }
-            if (!AppConfig.isMediaEnabled(this)) {
+            if (!AppConfig.MASTER_MEDIA_GATE) {
                 binding.tabMedia.visibility = View.GONE
             }
             binding.txtHeader.setOnClickListener { handleHeaderClick() }
@@ -842,18 +840,25 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                     binding.sessionTimer.isVisible = isProUser
                     binding.btnResetTimer.isVisible = isProUser
 
-                    // Auto-show/hide Media Tab based on Pro status
-                    if (AppConfig.isMediaEnabled(this@MainActivity)) {
-                        if (binding.tabMedia.visibility != View.VISIBLE) {
-                            binding.tabMedia.visibility = View.VISIBLE
+                    // Auto-show/hide Media Tab based on Master Gate
+                    if (AppConfig.MASTER_MEDIA_GATE) {
+                        binding.tabMedia.visibility = View.VISIBLE
+                        if (it) { // If Pro (includes trial)
                             setupCameraComposeView()
+                        } else {
+                            // If trial expired while viewing media, kick to controls
+                            if (activeTab == binding.tabMedia) {
+                                setActiveTab(binding.tabControls)
+                            }
                         }
                     } else {
                         binding.tabMedia.visibility = View.GONE
                         if (activeTab == binding.tabMedia) {
                             setActiveTab(binding.tabControls)
                         }
+                    }
 
+                    if (!it) {
                         // Check if 3-month trial JUST expired to prompt for review/purchase
                         val promoStartTime = prefs.getLong("promo_3m_start_time", 0L)
                         if (promoStartTime > 0L) {
@@ -1184,17 +1189,6 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         rvPairedSfx.layoutManager = LinearLayoutManager(this)
         rvPairedSfx.adapter = sfxAdapter
 
-        val itemTouchHelper = androidx.recyclerview.widget.ItemTouchHelper(object : androidx.recyclerview.widget.ItemTouchHelper.SimpleCallback(
-            androidx.recyclerview.widget.ItemTouchHelper.UP or androidx.recyclerview.widget.ItemTouchHelper.DOWN, 0
-        ) {
-            override fun onMove(rv: RecyclerView, vh: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder): Boolean {
-                sfxAdapter.moveItem(vh.bindingAdapterPosition, target.bindingAdapterPosition)
-                return true
-            }
-            override fun onSwiped(vh: RecyclerView.ViewHolder, dir: Int) {}
-        })
-        itemTouchHelper.attachToRecyclerView(rvPairedSfx)
-
         // Load current values
         val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
         val globalDuckingVol = (prefs.getFloat("ducking_volume", 0.2f) * 100).toInt()
@@ -1219,6 +1213,17 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
+
+        val itemTouchHelper = androidx.recyclerview.widget.ItemTouchHelper(object : androidx.recyclerview.widget.ItemTouchHelper.SimpleCallback(
+            androidx.recyclerview.widget.ItemTouchHelper.UP or androidx.recyclerview.widget.ItemTouchHelper.DOWN, 0
+        ) {
+            override fun onMove(rv: RecyclerView, vh: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder): Boolean {
+                sfxAdapter.moveItem(vh.bindingAdapterPosition, target.bindingAdapterPosition)
+                return true
+            }
+            override fun onSwiped(vh: RecyclerView.ViewHolder, dir: Int) {}
+        })
+        itemTouchHelper.attachToRecyclerView(rvPairedSfx)
 
         switchLinkNext.isChecked = track.linkNext
         val delaySteps = (track.linkDelayMs / 100).toInt()
@@ -1898,7 +1903,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
     private fun setActiveTab(activeTabView: TextView) {
         var finalActiveTabView = activeTabView
-        if (activeTabView == binding.tabMedia && !isProUser && !AppConfig.isMediaEnabled(this)) {
+        if (activeTabView == binding.tabMedia && !AppConfig.MASTER_MEDIA_GATE) {
             finalActiveTabView = binding.tabControls
         }
 
@@ -2630,6 +2635,20 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             .show()
     }
 
+    private fun showTrialChoiceDialog(targetTabView: TextView) {
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.buy_pro_for_media_features))
+            .setMessage("Media features are part of the Pro version. Would you like to activate your free 3-month trial or purchase Pro now?")
+            .setPositiveButton(getString(R.string.activate_trial)) { _, _ ->
+                activateTrialDirectly()
+            }
+            .setNeutralButton("Purchase Pro") { _, _ ->
+                proVersionManager.launchPurchaseFlow(this)
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
     fun activateTrialDirectly() {
         val result = proVersionManager.activateTrialDirectly()
         when (result) {
@@ -2638,6 +2657,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 if (AppConfig.isMediaEnabled(this)) {
                     binding.tabMedia.visibility = View.VISIBLE
                     setupCameraComposeView()
+                    setActiveTab(binding.tabMedia)
                 }
             }
             "ALREADY_USED" -> {

@@ -475,7 +475,15 @@ class MusicService : LifecycleService() {
                         sendBroadcast(Intent(ACTION_DISARM_SWITCH).setPackage(packageName))
                     }
                 }
-                override fun onStop() = stopInternal()
+                override fun onStop() {
+                    if (player?.isPlaying == true) {
+                        // Ensure at least a 1s fade for stop unless the global fade is longer
+                        val duration = if (fadeDurationMillis > 1000) fadeDurationMillis else 1000L
+                        startFadeOut(duration) { stopInternal() }
+                    } else {
+                        stopInternal()
+                    }
+                }
                 override fun onSkipToNext() = nextInternal(autoStart = true)
                 override fun onSkipToPrevious() = prevInternal(autoStart = true)
                 override fun onSeekTo(pos: Long) = seekInternal(pos)
@@ -1137,12 +1145,12 @@ class MusicService : LifecycleService() {
         }
     }
 
-    private fun startFadeOut(onFadeComplete: () -> Unit) {
+    private fun startFadeOut(duration: Long = fadeDurationMillis, onFadeComplete: () -> Unit) {
         isFadingOut = true
         val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
-        if (prefs.getBoolean("network_play_enabled", false)) sendCameraCommand("FADE_OUT_AUDIO::${fadeDurationMillis/1000.0f}")
+        if (prefs.getBoolean("network_play_enabled", false)) sendCameraCommand("FADE_OUT_AUDIO::${duration/1000.0f}")
         val start = if (currentFadedVolume >= 0f) currentFadedVolume else currentVolume
-        startVolumeRamp(start, 0f, fadeDurationMillis) {
+        startVolumeRamp(start, 0f, duration) {
             isFadingOut = false
             onFadeComplete()
         }
