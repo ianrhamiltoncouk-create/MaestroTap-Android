@@ -519,7 +519,7 @@ class MusicService : LifecycleService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (Build.VERSION.SDK_INT >= 26) updateForegroundType(streamState == StreamState.STREAMING)
+        updateForegroundType(streamState == StreamState.STREAMING)
         super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
             Intent.ACTION_MEDIA_BUTTON -> MediaButtonReceiver.handleIntent(session, intent)
@@ -1131,6 +1131,7 @@ class MusicService : LifecycleService() {
         }
         isPrepared = false
         isNextPrepared = false
+        stopForeground(STOP_FOREGROUND_REMOVE)
         updatePlaybackState(PlaybackStateCompat.STATE_STOPPED)
     }
 
@@ -1381,19 +1382,31 @@ class MusicService : LifecycleService() {
         session.setPlaybackState(PlaybackStateCompat.Builder().setActions(actions).setState(state, player?.currentPosition?.toLong() ?: 0L, 1.0f).build())
         localBroadcastManager.sendBroadcast(Intent(ACTION_PLAYBACK_STATE_CHANGED).putExtra(EXTRA_PLAYBACK_STATE, state).putExtra("extra_track_title", currentTrackTitle).putExtra("extra_track_id", lastLoadedTrackId))
         getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).edit().putInt("current_playback_state", state).apply()
-        if (state != PlaybackStateCompat.STATE_STOPPED && state != PlaybackStateCompat.STATE_NONE) updateForegroundType(streamState == StreamState.STREAMING)
+        if (state != PlaybackStateCompat.STATE_STOPPED && state != PlaybackStateCompat.STATE_NONE) {
+            updateForegroundType(streamState == StreamState.STREAMING)
+        } else {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        stopInternal()
+        stopSelf()
     }
 
     private fun updateForegroundType(active: Boolean) {
         val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= 26) {
+        if (Build.VERSION.SDK_INT >= 29) {
             val hasCam = ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
             var type = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            if (active && hasCam && Build.VERSION.SDK_INT >= 34) type = type or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-            try { startForeground(NOTIF_ID, notification, type) } catch (_: Exception) {
-                try { startForeground(NOTIF_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) } catch (_: Exception) {}
+            if (active && hasCam && Build.VERSION.SDK_INT >= 34) {
+                type = type or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             }
-        } else startForeground(NOTIF_ID, notification)
+            startForeground(NOTIF_ID, notification, type)
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
     }
 
     private fun buildNotification(): Notification {
