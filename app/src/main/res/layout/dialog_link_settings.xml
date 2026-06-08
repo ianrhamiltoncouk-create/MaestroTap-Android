@@ -1,89 +1,182 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:padding="24dp"
     android:background="@color/dark_background_subtle">
 
-    <TextView
-        android:id="@+id/tvLinkSettingsTitle"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Link Settings"
-        android:textColor="@color/colorWhite"
-        android:textSize="18sp"
-        android:textStyle="bold"
-        android:layout_marginBottom="16dp"/>
-
-    <com.google.android.material.switchmaterial.SwitchMaterial
-        android:id="@+id/switchLinkNext"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Link Next Track"
-        android:textColor="@color/colorWhite"
-        app:thumbTint="@color/purple_text"
-        app:trackTint="@color/purple_highlight" />
+        android:orientation="vertical"
+        android:padding="24dp">
 
-    <TextView
-        android:id="@+id/tvDelayLabel"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Audio Delay: 0.0s"
-        android:textColor="@color/light_gray"
-        android:layout_marginTop="16dp"
-        android:textSize="14sp"/>
+        <TextView
+            android:id="@+id/tvLinkSettingsTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Sound Effects &amp; Linking"
+            android:textColor="@color/colorWhite"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:layout_marginBottom="16dp"/>
 
-    <SeekBar
-        android:id="@+id/sbDelay"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:max="50"
-        android:progressTint="@color/purple_button"
-        android:thumbTint="@color/purple_button" />
+        <!-- SFX SECTION -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Paired Sound Effects"
+            android:textColor="@color/purple_text"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:textAllCaps="true"
+            android:layout_marginBottom="8dp"/>
 
-    <TextView
-        android:id="@+id/tvDuckingVolLabel"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Ducking Volume: 50%"
-        android:textColor="@color/light_gray"
-        android:layout_marginTop="16dp"
-        android:textSize="14sp"/>
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rvPairedSfx"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:minHeight="40dp"/>
 
-    <SeekBar
-        android:id="@+id/sbDuckingVol"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:max="100"
-        android:progressTint="@color/purple_button"
-        android:thumbTint="@color/purple_button" />
+        <TextView
+            android:id="@+id/tvPairedSfxList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="No SFX paired"
+            android:textColor="@color/light_gray"
+            android:textSize="14sp"
+            android:visibility="gone"
+            android:layout_marginBottom="12dp"/>
 
-    <TextView
-        android:id="@+id/tvDuckingSpeedLabel"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Ducking Speed: 500ms"
-        android:textColor="@color/light_gray"
-        android:layout_marginTop="16dp"
-        android:textSize="14sp"/>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="24dp">
 
-    <SeekBar
-        android:id="@+id/sbDuckingSpeed"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:max="2000"
-        android:progressTint="@color/purple_button"
-        android:thumbTint="@color/purple_button" />
+            <Button
+                android:id="@+id/btnPickSfxStorage"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="FROM STORAGE"
+                android:textColor="@color/colorWhite"
+                android:backgroundTint="#33FFFFFF"
+                android:layout_marginEnd="4dp"/>
 
-    <Button
-        android:id="@+id/btnSaveLinkSettings"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="SAVE"
-        android:layout_marginTop="24dp"
-        android:backgroundTint="@color/purple_button"
-        android:textColor="@color/colorWhite"/>
+            <Button
+                android:id="@+id/btnPickSfxSaved"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="FROM SAVED"
+                android:textColor="@color/colorWhite"
+                android:backgroundTint="#33FFFFFF"
+                android:layout_marginStart="4dp"/>
+        </LinearLayout>
 
-</LinearLayout>
+        <!-- DUCKING SECTION -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Ducking Settings (Auto-fade)"
+            android:textColor="@color/purple_text"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:textAllCaps="true"
+            android:layout_marginBottom="8dp"/>
+
+        <TextView
+            android:id="@+id/tvDuckingVolLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Ducking Volume: 20%"
+            android:textColor="@color/light_gray"
+            android:textSize="14sp"/>
+
+        <SeekBar
+            android:id="@+id/sbDuckingVol"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100"
+            android:layout_marginBottom="16dp"
+            android:progressTint="@color/purple_button"
+            android:thumbTint="@color/purple_button" />
+
+        <TextView
+            android:id="@+id/tvDuckingSpeedLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Ducking Speed: 1200ms"
+            android:textColor="@color/light_gray"
+            android:textSize="14sp"/>
+
+        <SeekBar
+            android:id="@+id/sbDuckingSpeed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="3000"
+            android:layout_marginBottom="24dp"
+            android:progressTint="@color/purple_button"
+            android:thumbTint="@color/purple_button" />
+
+        <!-- LINKING SECTION -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Next Track Linking"
+            android:textColor="@color/purple_text"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:textAllCaps="true"
+            android:layout_marginBottom="8dp"/>
+
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/switchLinkNext"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Trigger Next Automatically"
+            android:textColor="@color/colorWhite"
+            app:thumbTint="@color/purple_text"
+            app:trackTint="@color/purple_highlight" />
+
+        <TextView
+            android:id="@+id/tvDelayLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Link Delay: 0.0s"
+            android:textColor="@color/light_gray"
+            android:textSize="14sp"/>
+
+        <SeekBar
+            android:id="@+id/sbDelay"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="50"
+            android:layout_marginBottom="24dp"
+            android:progressTint="@color/purple_button"
+            android:thumbTint="@color/purple_button" />
+
+        <Button
+            android:id="@+id/btnSaveLinkSettings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="SAVE SETTINGS"
+            android:backgroundTint="@color/purple_button"
+            android:textColor="@color/colorWhite"
+            android:textStyle="bold"/>
+
+        <Button
+            android:id="@+id/btnUnlinkAll"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="REMOVE ALL SFX"
+            android:textColor="@color/red_error"
+            android:layout_marginTop="8dp"/>
+
+    </LinearLayout>
+</ScrollView>

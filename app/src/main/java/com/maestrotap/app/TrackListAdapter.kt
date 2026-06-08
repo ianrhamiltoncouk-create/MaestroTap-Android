@@ -219,14 +219,10 @@ class TrackListAdapter(
         holder.btnCueActionToggle?.colorFilter = null // CLEAR COLOR FILTER BY DEFAULT
         
         if (isCue) {
-            val host = track.uri.host?.lowercase() ?: "media"
-            val action = track.uri.pathSegments.getOrNull(0)?.lowercase() ?: "start"
-            val target = track.uri.pathSegments.getOrNull(1) ?: "0"
-            
             // SHOW ONLY CUE CONTROLS
             holder.cueControlsContainer?.visibility = View.VISIBLE
             
-            // HIDE ALL AUDIO ELEMENTS (Standard and Expanded)
+            // HIDE ALL AUDIO ELEMENTS
             holder.durationTextView?.visibility = View.GONE
             holder.btnExpandTrim?.visibility = View.GONE
             holder.btnExpandVolume?.visibility = View.GONE
@@ -236,6 +232,7 @@ class TrackListAdapter(
             holder.btnLinkSfx?.visibility = View.GONE
             holder.btnLoop?.visibility = View.GONE
             holder.btnRunThrough?.visibility = View.GONE
+        } else {
             // HIDE CUE CONTROLS
             holder.cueControlsContainer?.visibility = View.GONE
             
@@ -249,7 +246,16 @@ class TrackListAdapter(
             
             val purpleColor = ContextCompat.getColor(context, R.color.purple_button)
             val grayColor = ContextCompat.getColor(context, R.color.light_gray)
-            holder.btnLinkSfx?.colorFilter = PorterDuffColorFilter(if (track.linkNext) purpleColor else grayColor, PorterDuff.Mode.SRC_IN)
+            
+            val hasSfx = track.pairedSfxUri != null || track.pairedSfxUris.isNotEmpty()
+            holder.btnLinkSfx?.colorFilter = PorterDuffColorFilter(if (hasSfx) purpleColor else grayColor, PorterDuff.Mode.SRC_IN)
+            
+            holder.btnLinkSfx?.setOnClickListener {
+                val pos = holder.bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    listener.onLinkSfxClicked(track, pos)
+                }
+            }
             
             holder.titleTextView?.setTextColor(if (isCurrent) whiteColor else defaultTextColor)
             holder.durationTextView?.setTextColor(if (isCurrent) whiteColor else grayColor)
@@ -319,16 +325,6 @@ class TrackListAdapter(
 
         val purpleColor = ContextCompat.getColor(context, R.color.purple_button)
         val grayColor = ContextCompat.getColor(context, R.color.light_gray)
-
-        holder.btnLinkSfx?.setOnClickListener {
-            val pos = holder.bindingAdapterPosition
-            if (pos != RecyclerView.NO_POSITION && pos < playlist.size) {
-                val track = playlist[pos]
-                track.linkNext = !track.linkNext
-                notifyItemChanged(pos, "STATE_UPDATE")
-                listener.onTrackUpdated(pos, track)
-            }
-        }
 
         val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {

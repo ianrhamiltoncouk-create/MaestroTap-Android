@@ -22,6 +22,8 @@ data class Track(
     var isSelected: Boolean = false,
     var pairedSfxUri: String? = null,
     var pairedSfxName: String? = null,
+    var pairedSfxUris: MutableList<String> = mutableListOf(),
+    var pairedSfxNames: MutableList<String> = mutableListOf(),
     var cameraCommand: Int = 0, // 0: None, 1: ON, 2: OFF
     var cameraTargetId: Int = 0, // 0: Broadcast, 1-N: Specific Camera
     var linkNext: Boolean = false, // Link to trigger the next track simultaneously
@@ -42,6 +44,8 @@ data class Track(
             put("volume", volume)
             putOpt("pairedSfxUri", pairedSfxUri)
             putOpt("pairedSfxName", pairedSfxName)
+            put("pairedSfxUris", JSONArray(pairedSfxUris))
+            put("pairedSfxNames", JSONArray(pairedSfxNames))
             put("cameraCommand", cameraCommand)
             put("cameraTargetId", cameraTargetId)
             put("linkNext", linkNext)
@@ -54,6 +58,17 @@ data class Track(
             return try {
                 val uriStr = json.getString("uri")
                 val uri = Uri.parse(uriStr)
+                
+                val sfxUris = mutableListOf<String>()
+                if (json.has("pairedSfxUris")) {
+                    val arr = json.getJSONArray("pairedSfxUris")
+                    for (i in 0 until arr.length()) sfxUris.add(arr.getString(i))
+                }
+                val sfxNames = mutableListOf<String>()
+                if (json.has("pairedSfxNames")) {
+                    val arr = json.getJSONArray("pairedSfxNames")
+                    for (i in 0 until arr.length()) sfxNames.add(arr.getString(i))
+                }
                 Track(
                     uri = uri,
                     title = json.optString("title", context.getUriLabel(uri)),
@@ -66,6 +81,8 @@ data class Track(
                     volume = json.optDouble("volume", 1.0).toFloat(),
                     pairedSfxUri = if (json.has("pairedSfxUri")) json.getString("pairedSfxUri") else null,
                     pairedSfxName = if (json.has("pairedSfxName")) json.getString("pairedSfxName") else null,
+                    pairedSfxUris = sfxUris,
+                    pairedSfxNames = sfxNames,
                     cameraCommand = json.optInt("cameraCommand", 0),
                     cameraTargetId = json.optInt("cameraTargetId", 0),
                     linkNext = json.optBoolean("linkNext", false),

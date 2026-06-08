@@ -57,6 +57,7 @@
     <string name="delete_playlist">Delete Playlist</string>
     <string name="delete_playlist_confirmation">"Are you sure you want to delete '%1$s'? This cannot be undone."</string>
     <string name="created_playlist">"Created '%1$s'"</string>
+    <string name="created_combined_track">Created combined track version</string>
     <string name="rename_playlist">Rename Playlist</string>
     <string name="save">Save</string>
     <string name="playlist_renamed">Playlist renamed</string>

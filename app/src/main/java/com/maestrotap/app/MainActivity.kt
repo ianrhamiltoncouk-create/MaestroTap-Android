@@ -9,7 +9,7 @@ import io.flic.flic2libandroid.Flic2ScanCallback
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch 
 import kotlinx.coroutines.Dispatchers
-import android.app.AlertDialog
+import androidx.appcompat.app.AlertDialog
 import android.text.TextWatcher // Import TextWatcher
 import android.content.Context
 import android.content.Intent
@@ -32,10 +32,12 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton // Import ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
@@ -224,6 +226,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     private var fadeDurationSeconds: Float = 3.0f
     private var activeTab: TextView? = null
     private var viewingPlaylist: Playlist? = null
+    private var isViewingRoutines = false
     private var isSwitchArmed = false
     private var isUserInteracting = false
     private var sessionTimeSeconds: Long = 0
@@ -461,8 +464,8 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
 
     private val pickAudioPlaylist =
-        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri>? ->
-            if (uris == null || uris.isEmpty()) {
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+            if (uris.isEmpty()) {
                 Toast.makeText(this, getString(R.string.no_audio_selected), Toast.LENGTH_SHORT).show()
                 return@registerForActivityResult
             }
@@ -497,6 +500,34 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             }
             Toast.makeText(this, getString(R.string.added_tracks_to_staging, tracksToAdd.size), Toast.LENGTH_SHORT).show()
             if (::binding.isInitialized && activeTab == binding.varBtnAdd) binding.txtStatus.text = "(${stagingTracks.size} tracks pending)"
+        }
+
+    private var sfxTargetTrack: Track? = null
+    private val pickSfxLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+            val track = sfxTargetTrack ?: return@registerForActivityResult
+            if (uris.isEmpty()) return@registerForActivityResult
+
+            val existingUris = track.pairedSfxUris.toSet()
+            uris.forEach { uri ->
+                persistReadPermission(uri)
+                val name = getUriLabel(uri).replace(".mp3", "", ignoreCase = true)
+                if (!existingUris.contains(uri.toString())) {
+                    track.pairedSfxUris.add(uri.toString())
+                    track.pairedSfxNames.add(name)
+                }
+            }
+
+            saveTracks(allSavedTracks)
+            savePlaylists(allPlaylists)
+            trackListAdapter.notifyDataSetChanged()
+            Toast.makeText(this, "Linked ${uris.size} SFX to ${track.title}", Toast.LENGTH_SHORT).show()
+
+            // Notify service if this is the current track
+            val playingTracks = activeLists.getOrNull(0)?.tracks ?: emptyList()
+            if (playingTracks.isNotEmpty() && currentTrackIndex in playingTracks.indices && playingTracks[currentTrackIndex].id == track.id) {
+                notifyServiceCurrentTrackUpdate()
+            }
         }
 
     private var playlistsToExportJson: String? = null
@@ -621,9 +652,20 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             binding.tabTracks.setOnClickListener { view: View -> setActiveTab(view as TextView) }
             binding.varBtnAdd.setOnClickListener { view: View -> setActiveTab(view as TextView) }
             binding.tabPlaylists.setOnClickListener {  view: View -> viewingPlaylist = null; setActiveTab(view as TextView) }
-            binding.subTabPlaylists.setOnClickListener { showPlaylistsView() }
-            binding.subTabRoutines.setOnClickListener { showRoutinesView() }
             binding.btnSavePlaylist.setOnClickListener { saveViewingPlaylist() }
+            binding.btnSavePlaylistBottom.setOnClickListener { saveViewingPlaylist() }
+            
+            binding.subTabPlaylistsOnly.setOnClickListener {
+                isViewingRoutines = false
+                updateSubTabSelection()
+                showPlaylistsView()
+            }
+            binding.subTabRoutinesOnly.setOnClickListener {
+                isViewingRoutines = true
+                updateSubTabSelection()
+                showRoutinesView()
+            }
+
             binding.tabMedia.setOnClickListener {    view: View ->
  
                 if (!isProUser) {
@@ -645,11 +687,10 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             binding.btnAddFilesStaging.setOnClickListener { pickAudioPlaylist.launch(arrayOf("audio/*")) }
 
             binding.btnAddPlaylist.setOnClickListener {
-                val currentTabIsRoutines = activeTab == binding.tabRoutines
                 if (isProUser || allPlaylists.size < 1) {
-                    showAddPlaylistDialog(isRoutine = currentTabIsRoutines)
+                    showAddPlaylistDialog(isRoutine = isViewingRoutines)
                 } else {
-                    val msg = if (currentTabIsRoutines) "Upgrade to Pro for unlimited routines." else getString(R.string.buy_pro_for_unlimited_playlists)
+                    val msg = if (isViewingRoutines) "Upgrade to Pro for unlimited routines." else getString(R.string.buy_pro_for_unlimited_playlists)
                     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                     proVersionManager.launchPurchaseFlow(this)
                 }
@@ -1059,58 +1100,224 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             .show()
     }
 
+    inner class SfxBlockAdapter(
+        private val uris: MutableList<String>,
+        private val names: MutableList<String>,
+        private val onUpdated: () -> Unit
+    ) : RecyclerView.Adapter<SfxBlockAdapter.SfxViewHolder>() {
+        inner class SfxViewHolder(v: View) : RecyclerView.ViewHolder(v) {
+            val tvName: TextView = v.findViewById(R.id.tvSfxName)
+            val btnRemove: ImageView = v.findViewById(R.id.btnRemoveSfx)
+        }
+        override fun onCreateViewHolder(p: ViewGroup, t: Int) = SfxViewHolder(LayoutInflater.from(p.context).inflate(R.layout.item_sfx_block, p, false))
+        override fun onBindViewHolder(h: SfxViewHolder, p: Int) {
+            h.tvName.text = names.getOrNull(p) ?: "Unknown SFX"
+            h.btnRemove.setOnClickListener {
+                val pos = h.bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    uris.removeAt(pos); names.removeAt(pos)
+                    notifyItemRemoved(pos); onUpdated()
+                }
+            }
+        }
+        override fun getItemCount() = uris.size
+        fun moveItem(from: Int, to: Int) {
+            val u = uris.removeAt(from); uris.add(to, u)
+            val n = names.removeAt(from); names.add(to, n)
+            notifyItemMoved(from, to); onUpdated()
+        }
+    }
+
     override fun onLinkSfxClicked(track: Track, position: Int) {
+        Log.d("MainActivity", "onLinkSfxClicked: track=${track.title}, pos=$position")
+
+        val dialogView = layoutInflater.inflate(R.layout.dialog_link_settings, null)
+        val tvTitle = dialogView.findViewById<TextView>(R.id.tvLinkSettingsTitle)
+        val rvPairedSfx = dialogView.findViewById<RecyclerView>(R.id.rvPairedSfx)
+        val btnPickStorage = dialogView.findViewById<Button>(R.id.btnPickSfxStorage)
+        val btnPickSaved = dialogView.findViewById<Button>(R.id.btnPickSfxSaved)
+        val sbDuckingVol = dialogView.findViewById<SeekBar>(R.id.sbDuckingVol)
+        val tvDuckingVolLabel = dialogView.findViewById<TextView>(R.id.tvDuckingVolLabel)
+        val sbDuckingSpeed = dialogView.findViewById<SeekBar>(R.id.sbDuckingSpeed)
+        val tvDuckingSpeedLabel = dialogView.findViewById<TextView>(R.id.tvDuckingSpeedLabel)
+        val switchLinkNext = dialogView.findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchLinkNext)
+        val sbDelay = dialogView.findViewById<SeekBar>(R.id.sbDelay)
+        val tvDelayLabel = dialogView.findViewById<TextView>(R.id.tvDelayLabel)
+        val btnSave = dialogView.findViewById<Button>(R.id.btnSaveLinkSettings)
+        val btnUnlink = dialogView.findViewById<Button>(R.id.btnUnlinkAll)
+
+        tvTitle.text = "SFX: ${track.title.take(25)}..."
+
+        // Setup SFX Adapter and RecyclerView
+        val sfxUris = track.pairedSfxUris.toMutableList()
+        val sfxNames = track.pairedSfxNames.toMutableList()
+
+        val sfxAdapter = SfxBlockAdapter(sfxUris, sfxNames) {
+            // Updated locally
+        }
+        rvPairedSfx.layoutManager = LinearLayoutManager(this)
+        rvPairedSfx.adapter = sfxAdapter
+
+        val itemTouchHelper = androidx.recyclerview.widget.ItemTouchHelper(object : androidx.recyclerview.widget.ItemTouchHelper.SimpleCallback(
+            androidx.recyclerview.widget.ItemTouchHelper.UP or androidx.recyclerview.widget.ItemTouchHelper.DOWN, 0
+        ) {
+            override fun onMove(rv: RecyclerView, vh: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder): Boolean {
+                sfxAdapter.moveItem(vh.bindingAdapterPosition, target.bindingAdapterPosition)
+                return true
+            }
+            override fun onSwiped(vh: RecyclerView.ViewHolder, dir: Int) {}
+        })
+        itemTouchHelper.attachToRecyclerView(rvPairedSfx)
+
+        // Load current values
+        val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+        val globalDuckingVol = (prefs.getFloat("ducking_volume", 0.2f) * 100).toInt()
+        val globalDuckingSpeed = prefs.getInt("ducking_speed_ms", 400) // Updated default
+
+        sbDuckingVol.progress = globalDuckingVol
+        tvDuckingVolLabel.text = "Ducking Volume: $globalDuckingVol%"
+        sbDuckingVol.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, prg: Int, fromUser: Boolean) {
+                tvDuckingVolLabel.text = "Ducking Volume: $prg%"
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        sbDuckingSpeed.progress = globalDuckingSpeed
+        tvDuckingSpeedLabel.text = "Ducking Speed: ${globalDuckingSpeed}ms"
+        sbDuckingSpeed.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, prg: Int, fromUser: Boolean) {
+                tvDuckingSpeedLabel.text = "Ducking Speed: ${prg}ms"
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        switchLinkNext.isChecked = track.linkNext
+        val delaySteps = (track.linkDelayMs / 100).toInt()
+        sbDelay.progress = delaySteps
+        tvDelayLabel.text = "Link Delay: ${String.format("%.1f", track.linkDelayMs / 1000f)}s"
+        sbDelay.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, prg: Int, fromUser: Boolean) {
+                tvDelayLabel.text = "Link Delay: ${String.format("%.1f", prg * 0.1f)}s"
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setView(dialogView)
+            .create()
+
+        btnPickStorage.setOnClickListener {
+            sfxTargetTrack = track
+            pickSfxLauncher.launch(arrayOf("audio/*"))
+            dialog.dismiss()
+        }
+
+        btnPickSaved.setOnClickListener {
+            showMultiTrackSfxPicker(track, position) {
+                // Refresh our local lists from the track
+                sfxUris.clear(); sfxUris.addAll(track.pairedSfxUris)
+                sfxNames.clear(); sfxNames.addAll(track.pairedSfxNames)
+                sfxAdapter.notifyDataSetChanged()
+            }
+        }
+
+        btnUnlink.setOnClickListener {
+            sfxUris.clear(); sfxNames.clear()
+            sfxAdapter.notifyDataSetChanged()
+            Toast.makeText(this, "Cleared list. Save to apply.", Toast.LENGTH_SHORT).show()
+        }
+
+        btnSave.setOnClickListener {
+            // Save global ducking
+            prefs.edit().apply {
+                putFloat("ducking_volume", sbDuckingVol.progress / 100f)
+                putInt("ducking_speed_ms", sbDuckingSpeed.progress)
+                apply()
+            }
+            // Send update to service for ducking
+            sendBroadcast(Intent("com.maestrotap.app.action.UPDATE_DUCKING_VOL").setPackage(packageName))
+
+            // Save track specific linking and REORDERED SFX
+            track.pairedSfxUris.clear(); track.pairedSfxUris.addAll(sfxUris)
+            track.pairedSfxNames.clear(); track.pairedSfxNames.addAll(sfxNames)
+
+            if (track.pairedSfxUris.isNotEmpty()) {
+                track.pairedSfxUri = track.pairedSfxUris[0]
+                track.pairedSfxName = track.pairedSfxNames[0]
+            } else {
+                track.pairedSfxUri = null
+                track.pairedSfxName = null
+            }
+
+            track.linkNext = switchLinkNext.isChecked
+            track.linkDelayMs = sbDelay.progress * 100L
+
+            saveTracks(allSavedTracks)
+            savePlaylists(allPlaylists)
+            trackListAdapter.notifyItemChanged(position)
+
+            val playingTracks = activeLists.getOrNull(0)?.tracks ?: emptyList()
+            if (playingTracks.isNotEmpty() && currentTrackIndex in playingTracks.indices && playingTracks[currentTrackIndex].id == track.id) {
+                notifyServiceCurrentTrackUpdate()
+            }
+            dialog.dismiss()
+        }
+
+        dialog.show()
+    }
+
+    private fun showMultiTrackSfxPicker(track: Track, position: Int, onUpdated: () -> Unit) {
         if (allSavedTracks.isEmpty()) {
             Toast.makeText(this, "No saved tracks to link.", Toast.LENGTH_SHORT).show()
             return
         }
 
-        val trackTitles = allSavedTracks.map { it.title }.toTypedArray()
-        val builder = AlertDialog.Builder(this)
-        builder.setTitle("Select SFX to pair")
-        
-        val options = arrayOf("None (Unlink)") + trackTitles
-        
-        builder.setItems(options) { dialog, which ->
-            if (which == 0) {
-                // Unlink
-                track.pairedSfxUri = null
-                track.pairedSfxName = null
-                Log.d("MainActivity", "Unlinked SFX for track: ${track.title}")
-            } else {
-                // Link - Modify the track directly
-                val selectedSfx = allSavedTracks[which - 1]
-                
-                track.pairedSfxUri = selectedSfx.uri.toString()
-                track.pairedSfxName = selectedSfx.title.replace(".mp3", "", ignoreCase = true)
-                
-                // Update the track in the master list
-                val allIdx = allSavedTracks.indexOfFirst { it.id == track.id }
-                if (allIdx != -1) {
-                    allSavedTracks[allIdx] = track
-                }
-                saveTracks(allSavedTracks)
-                
-                Log.d("MainActivity", "Linked SFX ${track.pairedSfxName} for track: ${track.title}")
+        val trackTitles = Array(allSavedTracks.size) { i -> allSavedTracks[i].title }
+        val pairedUrisSet = track.pairedSfxUris.toSet()
+        val checkedItems = BooleanArray(allSavedTracks.size) { i ->
+            pairedUrisSet.contains(allSavedTracks[i].uri.toString())
+        }
+
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Select SFX Tracks")
+            .setMultiChoiceItems(trackTitles, checkedItems) { _, index, isChecked ->
+                checkedItems[index] = isChecked
             }
-            
-            // Re-bind to show the updated title
-            if (activeTab == binding.tabControls && activeLists.isNotEmpty()) {
-                if (::trackListAdapter.isInitialized) {
-                    trackListAdapter.notifyItemChanged(position)
+            .setPositiveButton("Link Selected") { _, _ ->
+                track.pairedSfxUris.clear()
+                track.pairedSfxNames.clear()
+                for (i in checkedItems.indices) {
+                    if (checkedItems[i]) {
+                        val sfx = allSavedTracks[i]
+                        track.pairedSfxUris.add(sfx.uri.toString())
+                        track.pairedSfxNames.add(sfx.title.replace(".mp3", "", ignoreCase = true))
+                    }
                 }
-                saveActiveListsState(activeLists, currentActiveListIndex)
                 
-                notifyServiceCacheRefresh()
+                if (track.pairedSfxUris.isNotEmpty()) {
+                    track.pairedSfxUri = track.pairedSfxUris[0]
+                    track.pairedSfxName = track.pairedSfxNames[0]
+                } else {
+                    track.pairedSfxUri = null
+                    track.pairedSfxName = null
+                }
+
+                saveTracks(allSavedTracks)
+                savePlaylists(allPlaylists)
+                trackListAdapter.notifyItemChanged(position)
+                onUpdated()
                 
-                // Need to notify the service so it gets the pairedSfxUri if this track is currently playing
-                if (currentActiveListIndex == 0 && currentTrackIndex == position) {
+                val playingTracks = activeLists.getOrNull(0)?.tracks ?: emptyList()
+                if (playingTracks.isNotEmpty() && currentTrackIndex in playingTracks.indices && playingTracks[currentTrackIndex].id == track.id) {
                     notifyServiceCurrentTrackUpdate()
                 }
             }
-        }
-        builder.setNegativeButton(getString(R.string.cancel), null)
-        builder.show()
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
     }
 
     override fun onTrackDeleteMasterClicked(track: Track, position: Int) {
@@ -1668,7 +1875,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             finalActiveTabView = binding.tabControls
         }
 
-        listOf(binding.tabControls,binding.tabTracks, binding.varBtnAdd, binding.tabPlaylists, binding.tabRoutines, binding.tabMedia).forEach {
+        listOf(binding.tabControls, binding.tabTracks, binding.varBtnAdd, binding.tabPlaylists, binding.tabMedia).forEach {
             it.setTextColor(ContextCompat.getColor(this, R.color.light_gray))
             it.setTypeface(null, android.graphics.Typeface.NORMAL)
         }
@@ -1677,7 +1884,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         activeTab = finalActiveTabView
 
         val isControls = finalActiveTabView == binding.tabControls
-        val isTracks = finalActiveTabView ==binding.tabTracks
+        val isTracks = finalActiveTabView == binding.tabTracks
         val isAdd = finalActiveTabView == binding.varBtnAdd
         val isPlaylists = finalActiveTabView == binding.tabPlaylists
         val isCamera = finalActiveTabView == binding.tabMedia
@@ -1686,16 +1893,13 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             setSwitchArmed(false)
         }
 
-        binding.btnPrivacyPolicy
-
-        // --- REMOVED Full screen logic ---
-        // appTitleBar.isVisible = true // <-- No longer referenced
-        // tabsLayout.isVisible = true // <-- No longer referenced
         binding.txtHeader.isVisible = isControls || isTracks || isPlaylists
-        binding.playlistSubTabs.isVisible = isPlaylists && viewingPlaylist == null
         binding.btnSavePlaylist.isVisible = isPlaylists && viewingPlaylist != null
+        binding.btnSavePlaylistBottom.isVisible = isPlaylists && viewingPlaylist != null
         binding.mainControlsContainer.isVisible = !isCamera
-        // --- END REMOVED ---
+        
+        binding.subTabPlaylistContainer.isVisible = isPlaylists
+        if (isPlaylists) updateSubTabSelection()
 
         val controlsListMinimized = isControls && currentActiveListIndex in activeLists.indices && activeLists[currentActiveListIndex].isMinimized
 
@@ -1708,7 +1912,6 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         binding.btnPlayStopGroup.isVisible = showPlayControls
         binding.btnClearList.isVisible = showPlayControls && currentActiveListIndex == 0
         binding.btnSaveNowPlaying.isVisible = showPlayControls && currentActiveListIndex == 0
-        // btnFullScreen.isVisible = false // <-- REMOVED
         binding.btnGlobalRunThrough.isVisible = showPlayControls && currentActiveListIndex == 0
 
         binding.fadeControlsLayout.isVisible = isControls
@@ -1725,7 +1928,6 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         binding.selectAllCheckbox.isVisible = isSelectionTab
         binding.multiSelectActionsLayout.isVisible = isSelectionTab
         if (isSelectionTab) {
-            // Ensure selectAllCheckbox is correctly synced
             binding.selectAllCheckbox.isChecked = false 
             updateMultiSelectHeader()
         }
@@ -1739,7 +1941,6 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 android.widget.RelativeLayout.LayoutParams.MATCH_PARENT
             )
         } else {
-            // Keep VISIBLE so Compose doesn't pause LaunchedEffects, effectively making it a background task runner.
             binding.cameraComposeView.isVisible = true 
             binding.cameraComposeView.alpha = 0f
             binding.cameraComposeView.translationZ = -100f
@@ -1753,14 +1954,27 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
         binding.txtHeader.isClickable = (isPlaylists && viewingPlaylist != null) || (isControls && activeLists.isNotEmpty())
 
-
         when (activeTabView) {
             binding.tabControls -> showCurrentPlaylistView()
             binding.tabTracks -> showAllTracksView()
             binding.varBtnAdd -> showAddTracksView()
-            binding.tabPlaylists -> showPlaylistsView()
+            binding.tabPlaylists -> if (isViewingRoutines) showRoutinesView() else showPlaylistsView()
         }
         updateHeaderText()
+    }
+
+    private fun updateSubTabSelection() {
+        if (isViewingRoutines) {
+            binding.subTabRoutinesOnly.setTextColor(ContextCompat.getColor(this, R.color.colorWhite))
+            binding.subTabRoutinesOnly.setTypeface(null, android.graphics.Typeface.BOLD)
+            binding.subTabPlaylistsOnly.setTextColor(ContextCompat.getColor(this, R.color.light_gray))
+            binding.subTabPlaylistsOnly.setTypeface(null, android.graphics.Typeface.NORMAL)
+        } else {
+            binding.subTabPlaylistsOnly.setTextColor(ContextCompat.getColor(this, R.color.colorWhite))
+            binding.subTabPlaylistsOnly.setTypeface(null, android.graphics.Typeface.BOLD)
+            binding.subTabRoutinesOnly.setTextColor(ContextCompat.getColor(this, R.color.light_gray))
+            binding.subTabRoutinesOnly.setTypeface(null, android.graphics.Typeface.NORMAL)
+        }
     }
 
     private fun saveViewingPlaylist() {
@@ -1790,12 +2004,13 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             activeTab == binding.tabTracks -> getString(R.string.all_tracks_count, allSavedTracks.size)
             activeTab == binding.varBtnAdd -> getString(R.string.add_tracks_staging)
             activeTab == binding.tabPlaylists -> {
-                val playlistsOnly = allPlaylists.filter { !it.isRoutine }
-                if (viewingPlaylist == null) getString(R.string.playlists_count, playlistsOnly.size) else getString(R.string.back_button_label, viewingPlaylist?.name)
-            }
-            activeTab == binding.tabRoutines -> {
-                val routinesOnly = allPlaylists.filter { it.isRoutine }
-                if (viewingPlaylist == null) "Routines (${routinesOnly.size})" else getString(R.string.back_button_label, viewingPlaylist?.name)
+                if (isViewingRoutines) {
+                    val routinesOnly = allPlaylists.filter { it.isRoutine }
+                    if (viewingPlaylist == null) "Routines (${routinesOnly.size})" else getString(R.string.back_button_label, viewingPlaylist?.name)
+                } else {
+                    val playlistsOnly = allPlaylists.filter { !it.isRoutine }
+                    if (viewingPlaylist == null) getString(R.string.playlists_count, playlistsOnly.size) else getString(R.string.back_button_label, viewingPlaylist?.name)
+                }
             }
             else -> getString(R.string.main)
         }
@@ -2091,12 +2306,6 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         val playlistsOnly = allPlaylists.filter { !it.isRoutine }
 
         if (viewingPlaylist == null) {
-            binding.playlistSubTabs.isVisible = true
-            binding.subTabPlaylists.setTextColor(ContextCompat.getColor(this, R.color.colorWhite))
-            binding.subTabPlaylists.setTypeface(null, android.graphics.Typeface.BOLD)
-            binding.subTabRoutines.setTextColor(ContextCompat.getColor(this, R.color.light_gray))
-            binding.subTabRoutines.setTypeface(null, android.graphics.Typeface.NORMAL)
-            
             if (binding.trackListRecyclerView.adapter != playlistAdapter) {
                 binding.trackListRecyclerView.adapter = playlistAdapter
             }
@@ -2122,12 +2331,6 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         val routinesOnly = allPlaylists.filter { it.isRoutine }
 
         if (viewingPlaylist == null) {
-            binding.playlistSubTabs.isVisible = true
-            binding.subTabRoutines.setTextColor(ContextCompat.getColor(this, R.color.colorWhite))
-            binding.subTabRoutines.setTypeface(null, android.graphics.Typeface.BOLD)
-            binding.subTabPlaylists.setTextColor(ContextCompat.getColor(this, R.color.light_gray))
-            binding.subTabPlaylists.setTypeface(null, android.graphics.Typeface.NORMAL)
-            
             if (binding.trackListRecyclerView.adapter != playlistAdapter) {
                 binding.trackListRecyclerView.adapter = playlistAdapter
             }
@@ -2264,16 +2467,19 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     private fun playTrackAtIndex(index: Int) {
         if (currentActiveListIndex == 0 && index >= 0 && index < activeLists.getOrNull(0)?.tracks?.size ?: 0) {
             val t: Track = activeLists[0].tracks[index]
-            val i=Intent(this, MusicService::class.java).setAction(MusicService.ACTION_SKIP_TO_INDEX);
-            i.putExtra(MusicService.EXTRA_INDEX, index);
-            i.putExtra(MusicService.EXTRA_START_MS, t.startMs);
-            i.putExtra(MusicService.EXTRA_END_MS, t.endMs ?: -1L);
-            i.putExtra(MusicService.EXTRA_IS_LOOPING, t.isLooping);
-            i.putExtra(MusicService.EXTRA_RUN_THROUGH, t.runThrough);
-            i.putExtra(MusicService.EXTRA_PAUSE_AND_HOLD, t.pauseAndHold);
-            i.putExtra(MusicService.EXTRA_VOLUME, t.volume);
-            ContextCompat.startForegroundService(this, i);
-            currentTrackIndex=index;
+            val i = Intent(this, MusicService::class.java).apply {
+                action = MusicService.ACTION_SKIP_TO_INDEX
+                putExtra(MusicService.EXTRA_INDEX, index)
+                putExtra(MusicService.EXTRA_START_MS, t.startMs)
+                putExtra(MusicService.EXTRA_END_MS, t.endMs ?: -1L)
+                putExtra(MusicService.EXTRA_IS_LOOPING, t.isLooping)
+                putExtra(MusicService.EXTRA_RUN_THROUGH, t.runThrough)
+                putExtra(MusicService.EXTRA_PAUSE_AND_HOLD, t.pauseAndHold)
+                putExtra(MusicService.EXTRA_VOLUME, t.volume)
+                putStringArrayListExtra(MusicService.EXTRA_PAIRED_SFX_URIS, ArrayList(t.pairedSfxUris))
+            }
+            ContextCompat.startForegroundService(this, i)
+            currentTrackIndex = index
             if (::trackListAdapter.isInitialized && !activeLists[0].isMinimized) {
                 trackListAdapter.updateCurrentIndex(currentTrackIndex)
             }
@@ -2281,7 +2487,6 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             Log.w("MainActivity", "playTrackAtIndex called for non-playing list or invalid index: $index")
         }
     }
-
 
     private fun notifyServiceCacheRefresh() {
         val i = Intent(this, MusicService::class.java).apply {
@@ -2293,16 +2498,17 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     private fun notifyServiceCurrentTrackUpdate() {
         if (currentActiveListIndex == 0 && currentTrackIndex >= 0 && currentTrackIndex < activeLists.getOrNull(0)?.tracks?.size ?: 0) {
             val t: Track = activeLists[0].tracks[currentTrackIndex]
-            val i=Intent(this, MusicService::class.java).apply {
-                action = MusicService.ACTION_UPDATE_CURRENT_TRACK_PROPS;
-                putExtra(MusicService.EXTRA_START_MS, t.startMs);
-                putExtra(MusicService.EXTRA_END_MS, t.endMs ?: -1L);
-                putExtra(MusicService.EXTRA_IS_LOOPING, t.isLooping);
-                putExtra(MusicService.EXTRA_RUN_THROUGH, t.runThrough);
-                putExtra(MusicService.EXTRA_PAUSE_AND_HOLD, t.pauseAndHold);
-                putExtra(MusicService.EXTRA_VOLUME, t.volume);
+            val i = Intent(this, MusicService::class.java).apply {
+                action = MusicService.ACTION_UPDATE_CURRENT_TRACK_PROPS
+                putExtra(MusicService.EXTRA_START_MS, t.startMs)
+                putExtra(MusicService.EXTRA_END_MS, t.endMs ?: -1L)
+                putExtra(MusicService.EXTRA_IS_LOOPING, t.isLooping)
+                putExtra(MusicService.EXTRA_RUN_THROUGH, t.runThrough)
+                putExtra(MusicService.EXTRA_PAUSE_AND_HOLD, t.pauseAndHold)
+                putExtra(MusicService.EXTRA_VOLUME, t.volume)
                 putExtra(MusicService.EXTRA_PAIRED_SFX_URI, t.pairedSfxUri)
-            };
+                putStringArrayListExtra(MusicService.EXTRA_PAIRED_SFX_URIS, ArrayList(t.pairedSfxUris))
+            }
             ContextCompat.startForegroundService(this, i)
         }
     }
