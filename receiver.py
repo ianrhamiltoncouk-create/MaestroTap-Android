@@ -16,7 +16,8 @@ import numpy as np
 
 try:
     import pygame
-    pygame.mixer.pre_init(44100, -16, 2, 4096)
+    # Balanced buffer at 2048 to prevent blips while maintaining low latency
+    pygame.mixer.pre_init(44100, -16, 2, 2048)
     PYGAME_AVAILABLE = True
 except ImportError:
     PYGAME_AVAILABLE = False
@@ -34,7 +35,9 @@ except ImportError:
     ZBAR_AVAILABLE = False
 
 # --- Terminal Logging ---
-print(f"--- MaestroTap Receiver v3.1.7 ---", flush=True)
+VERSION = "v3.3.9 Ultra-Stable"
+print(f"--- MaestroTap Receiver {VERSION} ---", flush=True)
+
 
 if sys.platform.startswith('win'):
     try:
@@ -43,18 +46,54 @@ if sys.platform.startswith('win'):
         try: ctypes.windll.user32.SetProcessDPIAware()
         except: pass
 
+import logging
+
 # --- Configuration ---
 PORT_TCP = 8888
 PORT_UDP = 9999
 PORT_TCP_CMD = 10000
 
+# --- Logging Setup ---
 def get_base_dir():
-    if getattr(sys, 'frozen', False): return os.path.dirname(sys.executable)
+    if getattr(sys, 'frozen', False):
+        return os.path.dirname(sys.executable)
     return os.path.dirname(os.path.abspath(__file__))
+
+log_path = os.path.join(get_base_dir(), "receiver_log.txt")
+logging.basicConfig(
+    filename=log_path,
+    level=logging.DEBUG,
+    format='%(asctime)s [%(levelname)s] %(message)s',
+    filemode='w'
+)
+logging.info(f"--- MaestroTap Receiver {VERSION} Starting ---")
+
+def log_debug(msg):
+    logging.debug(msg)
+    print(msg, flush=True)
+
+def log_error(msg, e=None):
+    if e:
+        msg = f"{msg}: {e}"
+    logging.error(msg)
+    print(f"[ERROR] {msg}", flush=True)
 
 def get_ffplay_path():
     exe = 'ffplay.exe' if sys.platform.startswith('win') else 'ffplay'
-    if getattr(sys, 'frozen', False): return os.path.join(sys._MEIPASS, exe)
+    if getattr(sys, 'frozen', False):
+        # In PyInstaller, the bundled file is in sys._MEIPASS
+        bundled_path = os.path.join(sys._MEIPASS, exe)
+        if os.path.exists(bundled_path):
+            return bundled_path
+        # Fallback to local folder (where the EXE is)
+        local_path = os.path.join(os.path.dirname(sys.executable), exe)
+        if os.path.exists(local_path):
+            return local_path
+    
+    # Check current directory
+    cur_path = os.path.join(get_base_dir(), exe)
+    if os.path.exists(cur_path):
+        return cur_path
     return exe
 
 def get_local_ip():
@@ -103,6 +142,7 @@ class ReceiverApp:
         self.cross_fade_ms = tk.IntVar(value=1500)
         self.cmd_history = {} 
         self.sfx_cache = {} 
+        self.audio_index = {} # Optimized O(1) lookup map
 
         self.image_slots = {i: "" for i in range(1, 9)}
         self.video_slots = {i: "" for i in range(1, 9)}
@@ -156,7 +196,7 @@ class ReceiverApp:
         header = tk.Frame(self.scrollable_frame, bg="#17161D")
         header.pack(fill=tk.X, pady=(0, 20))
         tk.Label(header, text="MaestroTap Receiver", font=("Helvetica", 24, "bold"), bg="#17161D", fg="#BB86FC").pack()
-        tk.Label(header, text="V3.1.7 Force Sync", font=("Helvetica", 10), bg="#17161D", fg="#AAAAAA").pack()
+        tk.Label(header, text=VERSION, font=("Helvetica", 10), bg="#17161D", fg="#AAAAAA").pack()
 
         conn_frame = tk.LabelFrame(self.scrollable_frame, text=" System Controls ", font=("Helvetica", 10, "bold"), bg="#17161D", fg="white", padx=10, pady=10)
         conn_frame.pack(fill=tk.X, pady=10)
@@ -292,12 +332,17 @@ class ReceiverApp:
             self.stage_window.attributes("-topmost", self.always_on_top.get())
 
     def show_black_screen(self):
-        """Ensures the black stage window is visible and on top."""
+        """Ensures the black stage window is visible, borderless, and on top."""
         if not self.stage_window or not self.stage_window.winfo_exists():
             self.stage_window = tk.Toplevel(self.root)
             self.stage_window.title("Stage Output")
             self.stage_window.configure(bg="black")
-            self.stage_canvas = tk.Label(self.stage_window, bg="black", borderwidth=0)
+            # Set attributes BEFORE deiconifying to avoid the "white box" flash
+            self.stage_window.withdraw()
+            self.stage_window.attributes("-fullscreen", True)
+            self.stage_window.attributes("-topmost", True)
+            
+            self.stage_canvas = tk.Label(self.stage_window, bg="black", borderwidth=0, highlightthickness=0)
             self.stage_canvas.pack(fill=tk.BOTH, expand=True)
             
             # --- Handlers for Emergency Exit ---
@@ -305,58 +350,54 @@ class ReceiverApp:
             self.stage_window.bind("<Double-Button-1>", lambda e: self.withdraw_stage())
             self.stage_canvas.bind("<Double-Button-1>", lambda e: self.withdraw_stage())
             
-        self.stage_window.deiconify()
-        self.stage_window.attributes("-fullscreen", True)
-        self.stage_window.attributes("-topmost", True)
-        self.stage_window.lift()
-        self.stage_window.focus_force()
+        if self.stage_window.state() != 'normal':
+            self.stage_window.deiconify()
+            self.stage_window.lift()
+            self.stage_window.focus_force()
 
     def withdraw_stage(self):
-        print("[STAGE] Emergency Withdraw.", flush=True)
         if self.stage_window and self.stage_window.winfo_exists():
+            log_debug("[STAGE] Emergency Withdraw.")
             self.stage_window.withdraw()
             self._stop_processes_surgical()
             self.root.deiconify()
             self.root.lift()
 
-    def _stop_processes_surgical(self):
-        """Kills tracked processes immediately and also cleans up any orphaned instances."""
-        print("[PROCESS] Surgical stop initiated.", flush=True)
+    def _stop_processes_surgical(self, exclude_pid=None):
+        """Kills tracked processes immediately."""
+        log_debug("[PROCESS] Surgical stop initiated.")
         for p_attr in ['ffplay_proc', 'stream_proc', 'ppt_proc']:
             proc = getattr(self, p_attr)
             if proc:
+                if exclude_pid and proc.pid == exclude_pid:
+                    continue
                 try:
-                    print(f"[PROCESS] Killing {p_attr} (PID: {proc.pid})", flush=True)
-                    # Try direct kill first
-                    try: os.kill(proc.pid, 9)
-                    except: pass
-                    # Then tree kill
-                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW if sys.platform.startswith('win') else 0)
-                except Exception as e: print(f"[PROCESS] Kill error: {e}", flush=True)
+                    if sys.platform == "win32":
+                        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], 
+                                     capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                    else: os.kill(proc.pid, 9)
+                except: pass
                 setattr(self, p_attr, None)
-            
-        # Nuclear cleanup: Kill any and all instances by name
-        for target in ["ffplay.exe", "ffplay", "POWERPNT.EXE", "POWERPNT"]:
-            try:
-                cf = subprocess.CREATE_NO_WINDOW if sys.platform.startswith('win') else 0
-                subprocess.run(["taskkill", "/F", "/T", "/IM", target], capture_output=True, creationflags=cf)
-            except: pass
-
-        # Nuclear fallback for PowerPoint (delayed)
-        threading.Timer(1.0, self._nuclear_kill_ppt).start()
+        
+        # Powerpoint specific nuclear option
+        if sys.platform == "win32":
+             threading.Timer(0.5, self._nuclear_kill_ppt).start()
 
     def _nuclear_kill_ppt(self):
-        for target in ["POWERPNT.EXE", "POWERPNT", "ffplay.exe", "ffplay"]:
-            try:
-                cf = subprocess.CREATE_NO_WINDOW if sys.platform.startswith('win') else 0
-                subprocess.run(["taskkill", "/F", "/T", "/IM", target], capture_output=True, creationflags=cf)
-            except: pass
+        """Specifically targets PowerPoint to ensure it releases the screen."""
+        if sys.platform == "win32":
+            for target in ["POWERPNT.EXE", "POWERPNT"]:
+                try:
+                    subprocess.run(["taskkill", "/F", "/T", "/IM", target], 
+                                 capture_output=True, 
+                                 creationflags=subprocess.CREATE_NO_WINDOW)
+                except: pass
 
     def clear_stage(self):
-        """Prepares stage for new content by killing old ones surgically."""
-        print("[STAGE] Clearing stage content...", flush=True)
-        self.show_black_screen()
-        if self.stage_window: self.stage_window.update()
+        """Prepares stage for new content."""
+        log_debug("[STAGE] Clearing stage content...")
+        if not self.stage_window or not self.stage_window.winfo_exists() or self.stage_window.state() == 'withdrawn':
+            self.show_black_screen()
         
         self._stop_processes_surgical()
         
@@ -412,11 +453,23 @@ class ReceiverApp:
         self.clear_stage()
         self.show_black_screen()
         if self.stage_window: self.stage_window.update()
-        print(f"[VIDEO] Playing: {p}", flush=True)
+        
+        p_norm = os.path.normpath(p)
+        log_debug(f"[VIDEO] Playing: {p_norm}")
         try:
-            self.ffplay_proc = subprocess.Popen([get_ffplay_path(), "-fs", "-alwaysontop", "-autoexit", "-v", "quiet", p])
-            print(f"[PROCESS] Started ffplay (PID: {self.ffplay_proc.pid})", flush=True)
-        except Exception as e: print(f"[VIDEO] Launch Error: {e}", flush=True)
+            ff_path = get_ffplay_path()
+            log_debug(f"[VIDEO] ffplay path: {ff_path}")
+            
+            # Use same robust redirection as stream to ensure window visibility in EXE
+            self.ffplay_proc = subprocess.Popen(
+                [ff_path, "-fs", "-alwaysontop", "-autoexit", "-v", "quiet", p_norm],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL
+            )
+            log_debug(f"[PROCESS] Started ffplay (PID: {self.ffplay_proc.pid})")
+        except Exception as e: 
+            log_error(f"Video Launch Error", e)
 
     def start_all(self):
         self.is_listening = True
@@ -424,10 +477,73 @@ class ReceiverApp:
             try:
                 pygame.mixer.init()
                 self.mixer_initialized = True
+                # Pre-cache SFX to avoid first-play delay
+                threading.Thread(target=self._pre_cache_sfx, daemon=True).start()
             except: pass
         self.show_black_screen()
         ip = get_local_ip()
         self.info_var.set(f"Live! IP: {ip}")
+
+    def _pre_cache_sfx(self):
+        """Indexes files, loads SFX, and primes both Sound and Music mixers."""
+        log_debug("[AUDIO] Indexing audio and priming mixers...")
+        
+        # 1. Active Dither Keep-Alive
+        try:
+            # Create a 2D array for stereo mixer (2048 samples, 2 channels)
+            dither = (np.random.randint(-1, 2, (2048, 2))).astype(np.int16)
+            keep_alive = pygame.sndarray.make_sound(dither)
+            self.keep_alive_channel = pygame.mixer.Channel(7)
+            self.keep_alive_channel.set_volume(0.01)
+            self.keep_alive_channel.play(keep_alive, loops=-1)
+        except Exception as e: log_debug(f"[AUDIO] Keep-alive failed: {e}")
+
+        # 2. Index Files for O(1) lookup
+        search_dirs = [os.path.join(get_base_dir(), "music"), os.path.join(get_base_dir(), "dist", "music")]
+        for md in search_dirs:
+            if os.path.exists(md):
+                try:
+                    for f in os.listdir(md):
+                        if f.lower().endswith(('.wav', '.mp3', '.ogg')):
+                            path = os.path.join(md, f)
+                            # Index by base name (e.g. "track01")
+                            label_base = os.path.splitext(f)[0].lower()
+                            self.audio_index[label_base] = path
+                            # Index by full name (e.g. "track01.mp3")
+                            self.audio_index[f.lower()] = path
+                            
+                            # Pre-cache as Sound object
+                            if path not in self.sfx_cache:
+                                self.sfx_cache[path] = pygame.mixer.Sound(path)
+                except: pass
+        log_debug(f"[AUDIO] Indexed {len(self.audio_index)} labels from {len(set(self.audio_index.values()))} files.")
+
+        # 3. Prime Music Mixer (The 'Blip' Fix)
+        try:
+            log_debug("[AUDIO] Priming music mixer...")
+            # Create a 100ms silent WAV in memory and play it through music mixer
+            import io, wave
+            with io.BytesIO() as wav_io:
+                with wave.open(wav_io, 'wb') as wf:
+                    wf.setnchannels(2); wf.setsampwidth(2); wf.setframerate(44100)
+                    wf.writeframes(np.zeros(8820, dtype=np.int16).tobytes()) # 100ms stereo
+                wav_io.seek(0)
+                pygame.mixer.music.load(wav_io)
+                pygame.mixer.music.set_volume(0.0)
+                pygame.mixer.music.play()
+                time.sleep(0.2)
+                pygame.mixer.music.stop()
+                # Restore volume immediately
+                pygame.mixer.music.set_volume(self.track_volume * self.master_volume)
+                log_debug("[AUDIO] Music mixer primed and volume restored.")
+        except Exception as e: log_debug(f"[AUDIO] Music priming failed: {e}")
+
+        # 4. Prime Sound Mixer
+        if self.sfx_cache:
+            try:
+                first_s = list(self.sfx_cache.values())[0]
+                first_s.set_volume(0.0); first_s.play(); time.sleep(0.1); first_s.stop()
+            except: pass
 
     def _run_services(self):
         ip = get_local_ip()
@@ -480,21 +596,60 @@ class ReceiverApp:
         except: pass
 
     def _handle_stream(self, conn):
+        ff_path = get_ffplay_path()
         flags = ["-fflags", "nobuffer", "-flags", "low_delay", "-framedrop", "-probesize", "32"]
-        self.stream_proc = subprocess.Popen([get_ffplay_path()] + flags + ["-fs", "-alwaysontop", "-"], stdin=subprocess.PIPE)
-        p = self.stream_proc
+        cmd_list = [ff_path] + flags + ["-fs", "-alwaysontop", "-"]
+        
+        log_debug(f"[STREAM] Starting ffplay stream...")
+        log_debug(f"[STREAM] Command: {' '.join(cmd_list)}")
+
+        try:
+            # We DON'T hide the window here because ffplay IS the output window.
+            # But we keep stdout/stderr redirected to avoid pipe issues in the EXE.
+            self.stream_proc = subprocess.Popen(
+                cmd_list,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                bufsize=0
+            )
+            p = self.stream_proc
+            log_debug(f"[STREAM] ffplay process started (PID: {p.pid})")
+        except Exception as e:
+            log_error("Failed to launch ffplay for stream", e)
+            conn.close()
+            return
         
         vcam = None
         if VIRTUALCAM_AVAILABLE and self.use_virtual_cam.get():
-            try: vcam = pyvirtualcam.Camera(width=1280, height=720, fps=30)
-            except: pass
+            try:
+                vcam = pyvirtualcam.Camera(width=1280, height=720, fps=30)
+                log_debug("[STREAM] Virtual Camera output active.")
+            except Exception as e:
+                log_error("Virtual Camera failed to initialize", e)
 
         try:
             buffer = bytearray()
             while self.is_listening:
-                chunk = conn.recv(4096)
-                if not chunk: break
-                p.stdin.write(chunk)
+                chunk = conn.recv(16384) 
+                if not chunk:
+                    log_debug("[STREAM] Connection closed by app.")
+                    break
+                
+                try:
+                    if p.poll() is not None:
+                        log_debug("[STREAM] ffplay process exited.")
+                        break
+                    p.stdin.write(chunk)
+                    p.stdin.flush()
+                except (BrokenPipeError, OSError) as e:
+                    # Check if we were the ones who killed it
+                    if self.stream_proc is not None:
+                        log_error(f"Pipe broken (ffplay crashed). Error Code: {getattr(e, 'winerror', 'N/A')}", e)
+                    else:
+                        log_debug("[STREAM] Pipe closed (intentionally killed).")
+                    break
+
                 if vcam:
                     buffer.extend(chunk)
                     start = buffer.find(b'\xff\xd8')
@@ -507,13 +662,23 @@ class ReceiverApp:
                                 f = cv2.cvtColor(f, cv2.COLOR_BGR2RGB)
                                 if f.shape[1] != 1280 or f.shape[0] != 720: f = cv2.resize(f, (1280, 720))
                                 vcam.send(f); vcam.sleep_until_next_frame()
-                        except: pass
-        except: pass
+                        except Exception as ve:
+                            logging.debug(f"Virtual cam processing error: {ve}")
+        except Exception as e:
+            if self.is_listening:
+                log_error("Stream loop exception", e)
         finally: 
-            try: p.terminate()
-            except: pass
+            log_debug("[STREAM] Cleaning up stream processes.")
+            try: 
+                if p.poll() is None:
+                    p.terminate()
+                    p.wait(timeout=1.0)
+            except: 
+                try: p.kill()
+                except: pass
             if vcam: vcam.close()
             conn.close()
+            log_debug("[STREAM] Stream handler finished.")
 
     def _tcp_cmd(self):
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -557,94 +722,120 @@ class ReceiverApp:
         if cmd == "PLAY_AUDIO":
             if len(parts) > 1: threading.Thread(target=self.play_network_audio, args=(parts[1], False), daemon=True).start()
         elif cmd == "PLAY_SFX":
-            if len(parts) > 1: threading.Thread(target=self.play_network_audio, args=(parts[1], True), daemon=True).start()
+            if len(parts) > 1: self.play_network_audio(parts[1], True) # Direct call for instant SFX
         elif cmd == "STOP_AUDIO": 
             self.stop_music()
-            if PYGAME_AVAILABLE and pygame.mixer.get_init():
-                pygame.mixer.stop()
             self.clear_stage()
         elif cmd == "STOP_SFX":
             if PYGAME_AVAILABLE and pygame.mixer.get_init():
                 pygame.mixer.stop()
-        elif cmd == "SET_VOLUME" or cmd == "SET_MASTER_VOLUME":
+        elif cmd == "SET_VOLUME":
             if len(parts) > 1: self.set_music_volume(float(parts[1]))
+        elif cmd == "SET_MASTER_VOLUME":
+            if len(parts) > 1: self.set_master_volume_val(float(parts[1]))
+        elif cmd == "FADE_OUT_AUDIO":
+            fade_time = 1.0
+            if len(parts) > 1:
+                try: fade_time = float(parts[1])
+                except: pass
+            if PYGAME_AVAILABLE and pygame.mixer.get_init():
+                pygame.mixer.music.fadeout(int(fade_time * 1000))
         elif cmd == "PAUSE_AUDIO":
-            if PYGAME_AVAILABLE and pygame.mixer.get_init():
-                pygame.mixer.music.pause()
-                self.root.after(0, lambda: self.last_audio_status.set("Paused"))
+            self.stop_music()
         elif cmd == "RESUME_AUDIO":
-            if PYGAME_AVAILABLE and pygame.mixer.get_init():
-                pygame.mixer.music.unpause()
-                self.root.after(0, lambda: self.last_audio_status.set(f"Playing: {self.current_track_label}"))
+            self.resume_music()
         elif cmd == "TOGGLE_PAUSE":
             if PYGAME_AVAILABLE and pygame.mixer.get_init():
-                if self.last_audio_status.get() == "Paused":
-                    pygame.mixer.music.unpause()
-                    self.root.after(0, lambda: self.last_audio_status.set(f"Playing: {self.current_track_label}"))
+                if self.last_audio_status.get() == "Paused" or self.last_audio_status.get() == "Stopped":
+                    self.resume_music()
                 else:
-                    pygame.mixer.music.pause()
-                    self.root.after(0, lambda: self.last_audio_status.set("Paused"))
+                    self.stop_music()
         elif "START" in cmd:
             if "CAMERA" in cmd: self.show_black_screen()
             elif "IMAGE" in cmd:
-                # Format: START_IMAGE_X or START_IMAGE::X or IMAGE_X
-                tid = 1 # Default to slot 1
+                tid = 1
                 if "_" in cmd:
-                    parts = cmd.split("_")
-                    for p in parts:
+                    parts_u = cmd.split("_")
+                    for p in parts_u:
                         if p.isdigit(): tid = int(p); break
                 elif len(parts) > 1 and parts[1].isdigit():
                     tid = int(parts[1])
                 self.show_image(tid)
             elif "VIDEO" in cmd:
-                # Format: START_VIDEO_X or START_VIDEO::X or VIDEO_X
-                tid = 1 # Default to slot 1
+                tid = 1
                 if "_" in cmd:
-                    parts = cmd.split("_")
-                    for p in parts:
+                    parts_u = cmd.split("_")
+                    for p in parts_u:
                         if p.isdigit(): tid = int(p); break
                 elif len(parts) > 1 and parts[1].isdigit():
                     tid = int(parts[1])
                 self.play_video(tid)
         elif "STOP" in cmd:
             if "STOP_CAMERA" in cmd:
-                # App sends STOP_CAMERA (id=0) when stream stops or during main stop.
-                # Always kill the stream/video to be sure.
                 self.clear_stage()
             else:
-                # Generic STOP
                 self.clear_stage()
+
+    def pause_music_with_fade(self):
+        if not PYGAME_AVAILABLE or not pygame.mixer.get_init() or not pygame.mixer.music.get_busy(): return
+        if self.is_fading: return
+        self.is_fading = True
+        fade_ms = self.cross_fade_ms.get()
+        steps = 10
+        orig_vol = self.track_volume * self.master_volume
+        
+        def _fade():
+            for i in range(steps, -1, -1):
+                if not self.is_listening: break
+                pygame.mixer.music.set_volume(orig_vol * (i / steps))
+                time.sleep(fade_ms / (steps * 1000.0))
+            pygame.mixer.music.pause()
+            pygame.mixer.music.set_volume(orig_vol) # Reset vol for when it resumes
+            self.root.after(0, lambda: self.last_audio_status.set("Paused"))
+            self.is_fading = False
+        
+        threading.Thread(target=_fade, daemon=True).start()
+
+    def resume_music(self):
+        if not PYGAME_AVAILABLE or not pygame.mixer.get_init(): return
+        pygame.mixer.music.unpause()
+        self.root.after(0, lambda: self.last_audio_status.set(f"Playing: {self.current_track_label}"))
 
     def play_network_audio(self, label, is_sfx=False):
         if not PYGAME_AVAILABLE or not self.mixer_initialized: return
         
-        # Check both local music folder and dist/music for flexibility
-        search_dirs = [
-            os.path.join(get_base_dir(), "music"),
-            os.path.join(get_base_dir(), "dist", "music")
-        ]
+        # O(1) Lookup: Skip disk searching on the UI thread
+        clean_label = label.lower().strip()
+        found_path = self.audio_index.get(clean_label)
         
-        found_path = None
-        for md in search_dirs:
-            if not os.path.exists(md): continue
-            try:
-                files = os.listdir(md)
-                for f in files:
-                    if f.lower().startswith(label.lower()):
-                        found_path = os.path.join(md, f)
-                        break
-                if found_path: break
-            except Exception as e:
-                print(f"[AUDIO] Error searching {md}: {e}", flush=True)
+        if not found_path:
+            # Try stripping extension if it was provided in the label
+            label_no_ext = os.path.splitext(clean_label)[0]
+            found_path = self.audio_index.get(label_no_ext)
+
+        if not found_path:
+            # Fallback for prefix match (e.g. "Track" matches "Track01")
+            for k, v in self.audio_index.items():
+                if k.startswith(clean_label):
+                    found_path = v; break
 
         if found_path:
             try:
                 if is_sfx:
-                    if found_path not in self.sfx_cache:
-                        self.sfx_cache[found_path] = pygame.mixer.Sound(found_path)
-                    self.sfx_cache[found_path].play()
+                    # Instant play from RAM cache
+                    if found_path in self.sfx_cache:
+                        snd = self.sfx_cache[found_path]
+                        snd.set_volume(self.track_volume * self.master_volume)
+                        snd.play()
+                    else:
+                        # Safety fallback
+                        s = pygame.mixer.Sound(found_path)
+                        s.set_volume(self.track_volume * self.master_volume)
+                        s.play()
+                        self.sfx_cache[found_path] = s
                 else:
                     pygame.mixer.music.load(found_path)
+                    pygame.mixer.music.set_volume(self.track_volume * self.master_volume)
                     pygame.mixer.music.play()
                     self.current_track_label = label
                     self.track_start_offset = 0.0
@@ -658,16 +849,31 @@ class ReceiverApp:
             print(f"[AUDIO] Track not found: {label}", flush=True)
 
     def stop_music(self):
+        """Stops BOTH background music and all active SFX channels."""
         if PYGAME_AVAILABLE and pygame.mixer.get_init():
+            # Fade out the main music
             pygame.mixer.music.fadeout(1000)
+            # Immediately stop all SFX channels as well
+            pygame.mixer.stop() 
             self.root.after(0, lambda: self.last_audio_status.set("Stopped"))
+
+    def set_master_volume_val(self, vol):
+        self.master_volume = max(0.0, min(1.0, vol))
+        self._update_mixer_volume()
 
     def set_music_volume(self, vol):
         self.track_volume = max(0.0, min(1.0, vol))
+        self._update_mixer_volume()
+        
+    def _update_mixer_volume(self):
         if PYGAME_AVAILABLE and pygame.mixer.get_init():
             nv = self.track_volume * self.master_volume
             pygame.mixer.music.set_volume(nv)
-            print(f"[VOLUME] Adjusted to: {nv:.2f}", flush=True)
+            # Update volume for any active SFX in the cache too
+            for s in self.sfx_cache.values():
+                try: s.set_volume(nv)
+                except: pass
+            print(f"[VOLUME] Adjusted to: {nv:.2f} (Track: {self.track_volume:.2f}, Master: {self.master_volume:.2f})", flush=True)
 
     def _usb_link(self):
         try:
