@@ -871,7 +871,6 @@ fun MainScreen(onBack: () -> Unit) {
                     .align(Alignment.CenterStart)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(start = 16.dp)
-                    .background(Color.Black.copy(alpha = 0.4f), RoundedCornerShape(24.dp))
                     .padding(vertical = 12.dp, horizontal = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(20.dp)

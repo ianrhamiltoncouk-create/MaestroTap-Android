@@ -584,6 +584,11 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             }
         }
 
+    private var initialPaddingLeft = 0
+    private var initialPaddingTop = 0
+    private var initialPaddingRight = 0
+    private var initialPaddingBottom = 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -592,19 +597,23 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        val initialPaddingLeft = binding.rootLayout.paddingLeft
-        val initialPaddingTop = binding.rootLayout.paddingTop
-        val initialPaddingRight = binding.rootLayout.paddingRight
-        val initialPaddingBottom = binding.rootLayout.paddingBottom
+        initialPaddingLeft = binding.rootLayout.paddingLeft
+        initialPaddingTop = binding.rootLayout.paddingTop
+        initialPaddingRight = binding.rootLayout.paddingRight
+        initialPaddingBottom = binding.rootLayout.paddingBottom
 
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.rootLayout) { view, insets ->
-            val systemBars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            view.setPadding(
-                initialPaddingLeft + systemBars.left,
-                initialPaddingTop + systemBars.top,
-                initialPaddingRight + systemBars.right,
-                initialPaddingBottom + systemBars.bottom
-            )
+            if (activeTab == binding.tabMedia) {
+                view.setPadding(0, 0, 0, 0)
+            } else {
+                val systemBars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                view.setPadding(
+                    initialPaddingLeft + systemBars.left,
+                    initialPaddingTop + systemBars.top,
+                    initialPaddingRight + systemBars.right,
+                    initialPaddingBottom + systemBars.bottom
+                )
+            }
             insets
         }
 
@@ -1958,16 +1967,29 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         binding.mainControlsContainer.isVisible = !isCamera
         binding.topBar.isVisible = !isCamera
         binding.bottomControls.isVisible = !isCamera
-        
+
+        // --- FULL SCREEN CAMERA FIX ---
+        // We remove root padding when in camera mode to allow it to be truly edge-to-edge.
+        // We also ensure the minimized lists are hidden in camera mode.
+        if (isCamera) {
+            binding.rootLayout.setPadding(0, 0, 0, 0)
+        } else {
+            // Force re-application of system bar padding for non-camera tabs
+            androidx.core.view.ViewCompat.requestApplyInsets(binding.rootLayout)
+        }
+
         binding.subTabPlaylistContainer.isVisible = isPlaylists
         if (isPlaylists) updateSubTabSelection()
 
         val controlsListMinimized = isControls && currentActiveListIndex in activeLists.indices && activeLists[currentActiveListIndex].isMinimized
 
         binding.trackListRecyclerView.isVisible = isTracks || isAdd || (isPlaylists && viewingPlaylist != null) || (isControls && !controlsListMinimized)
-        binding.minimizedListContainer.isVisible = isControls && (controlsListMinimized || (!controlsListMinimized && activeLists.size > 1))
-        binding.alphabetScroller.isVisible = isTracks
 
+        // --- CLEAN UP MINIMIZED LISTS ---
+        // Only show minimized lists when EXPLICITLY in minimized view on the Controls tab.
+        // If a list is expanded, we hide the others to keep the UI clean as requested.
+        binding.minimizedListContainer.isVisible = isControls && controlsListMinimized
+        binding.alphabetScroller.isVisible = isTracks
         // Show play controls if NOT minimized
         val showPlayControls = isControls && !controlsListMinimized
         binding.btnPlayStopGroup.isVisible = showPlayControls
