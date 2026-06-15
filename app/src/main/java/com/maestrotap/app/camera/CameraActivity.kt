@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -919,10 +920,13 @@ fun MainScreen(onBack: () -> Unit) {
                 }, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Default.Refresh, null, tint = Color.White)
                 }
-            }
-            
-            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
+
+                Spacer(modifier = Modifier.height(8.dp))
+                
+                // Back button integrated into the control column for better reachability
+                IconButton(onClick = onBack, modifier = Modifier.size(40.dp).background(Color.White.copy(alpha = 0.2f), RoundedCornerShape(20.dp))) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
+                }
             }
             
             if (menuExpanded) {
@@ -941,7 +945,18 @@ fun MainScreen(onBack: () -> Unit) {
                         modifier = Modifier.padding(16.dp).width(300.dp).verticalScroll(scrollState),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(stringResource(R.string.stage_camera_settings), style = MaterialTheme.typography.titleMedium, color = primary, fontWeight = FontWeight.Bold)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = { menuExpanded = false }) {
+                                Icon(Icons.Default.Close, null, tint = Color.Gray)
+                            }
+                            Text(stringResource(R.string.stage_camera_settings), style = MaterialTheme.typography.titleMedium, color = primary, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.width(40.dp))
+                        }
+                        
                         Spacer(modifier = Modifier.height(16.dp))
                         
                         val btnColors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F1E24), contentColor = textCol)
@@ -1102,6 +1117,16 @@ fun MainScreen(onBack: () -> Unit) {
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             Button(onClick = { if (!isStreaming) scannedHost = null }, enabled = !isStreaming, colors = btnColors) { Text(stringResource(R.string.disconnect)) }
+                        }
+                        
+                        Spacer(modifier = Modifier.height(16.dp))
+                        // Redundant close button for accessibility on small screens
+                        Button(
+                            onClick = { menuExpanded = false },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = primary.copy(alpha = 0.2f), contentColor = textCol)
+                        ) {
+                            Text(stringResource(R.string.cancel))
                         }
                     }
                 }

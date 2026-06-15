@@ -9,6 +9,7 @@ import io.flic.flic2libandroid.Flic2ScanCallback
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.appcompat.app.AlertDialog
 import android.text.TextWatcher // Import TextWatcher
 import android.content.Context
@@ -1034,6 +1035,9 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             stopSessionTimer()
             sessionTimerHandler.removeCallbacksAndMessages(null)
             handler.removeCallbacksAndMessages(null)
+            // Safety: null out runnables to ensure they don't hold activity references
+            handler.removeCallbacks(updateUIRunnable)
+            
             unregisterReceiver(switchReceiver)
             LocalBroadcastManager.getInstance(this).unregisterReceiver(playbackStateReceiver)
         } catch (e: Exception) {
@@ -1310,8 +1314,9 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             track.linkNext = switchLinkNext.isChecked
             track.linkDelayMs = sbDelay.progress * 100L
 
-            saveTracks(allSavedTracks)
+            saveTracks(allSavedTracks, sync = true)
             savePlaylists(allPlaylists)
+            notifyServiceCacheRefresh()
             trackListAdapter.notifyItemChanged(position)
 
             val playingTracks = activeLists.getOrNull(0)?.tracks ?: emptyList()
@@ -1948,9 +1953,11 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         }
 
         binding.txtHeader.isVisible = isControls || isTracks || isPlaylists
-        binding.btnSavePlaylist.isVisible = isPlaylists && viewingPlaylist != null
+        binding.btnSavePlaylist.isVisible = false
         binding.btnSavePlaylistBottom.isVisible = isPlaylists && viewingPlaylist != null
         binding.mainControlsContainer.isVisible = !isCamera
+        binding.topBar.isVisible = !isCamera
+        binding.bottomControls.isVisible = !isCamera
         
         binding.subTabPlaylistContainer.isVisible = isPlaylists
         if (isPlaylists) updateSubTabSelection()
@@ -2552,6 +2559,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     private fun notifyServiceCurrentTrackUpdate() {
         if (currentActiveListIndex == 0 && currentTrackIndex >= 0 && currentTrackIndex < activeLists.getOrNull(0)?.tracks?.size ?: 0) {
             val t: Track = activeLists[0].tracks[currentTrackIndex]
+            Log.d("MainActivity", "notifyServiceCurrentTrackUpdate: sending props for ${t.title}, pairedSfxUris.size=${t.pairedSfxUris.size}")
             val i = Intent(this, MusicService::class.java).apply {
                 action = MusicService.ACTION_UPDATE_CURRENT_TRACK_PROPS
                 putExtra(MusicService.EXTRA_START_MS, t.startMs)
@@ -2811,30 +2819,35 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             return
         }
 
-        // --- START OF ADDED LOGIC ---
-        val tracksToAdd = stagingTracks.toList() // <-- ADD THIS
-        val newTracksToSave = tracksToAdd.filter { tr -> allSavedTracks.none { it.uri == tr.uri } } // <-- ADD THIS
-        if (newTracksToSave.isNotEmpty()) { // <-- ADD THIS
-            allSavedTracks.addAll(newTracksToSave) // <-- ADD THIS
-            saveTracks(allSavedTracks) // <-- ADD THIS
-            notifyServiceCacheRefresh()
-            Log.d("MainActivity", "Saved ${newTracksToSave.size} new tracks to master list") // <-- ADD THIS
-        }
-        // --- END OF ADDED LOGIC ---
+        lifecycleScope.launch(Dispatchers.IO) {
+            val tracksToAdd = stagingTracks.toList()
+            val newTracksToSave = tracksToAdd.filter { tr -> allSavedTracks.none { it.uri == tr.uri } }
+            if (newTracksToSave.isNotEmpty()) {
+                allSavedTracks.addAll(newTracksToSave)
+                allSavedTracks.sortBy { it.title.lowercase() }
+                saveTracks(allSavedTracks)
+                notifyServiceCacheRefresh()
+                Log.d("MainActivity", "Saved ${newTracksToSave.size} new tracks to master list")
+            }
 
-        if (activeLists.isEmpty()) {
-            activeLists.add(LoadedListInfo(name = getString(R.string.now_playing), tracks = mutableListOf()))
-            currentActiveListIndex = 0
-            loadListAtIndexToService(0, false)
-        }
-        addTracksToSpecificActiveList(tracksToAdd, 0) // <-- MODIFIED THIS (uses the new variable)
-        stagingTracks.clear()
-        if(activeTab == binding.varBtnAdd && ::trackListAdapter.isInitialized && binding.trackListRecyclerView.adapter == trackListAdapter) trackListAdapter.notifyDataSetChanged()
+            withContext(Dispatchers.Main) {
+                if (activeLists.isEmpty()) {
+                    activeLists.add(LoadedListInfo(name = getString(R.string.now_playing), tracks = mutableListOf()))
+                    currentActiveListIndex = 0
+                    loadListAtIndexToService(0, false)
+                }
+                addTracksToSpecificActiveList(tracksToAdd, 0)
+                stagingTracks.clear()
+                if (activeTab == binding.varBtnAdd && ::trackListAdapter.isInitialized && binding.trackListRecyclerView.adapter == trackListAdapter) {
+                    trackListAdapter.notifyDataSetChanged()
+                }
 
-        Toast.makeText(this, getString(R.string.moved_all_tracks_to_now_playing), Toast.LENGTH_SHORT).show()
-        if (activeTab == binding.varBtnAdd) {
-            updateHeaderText()
-            binding.txtStatus.text = "(${stagingTracks.size} tracks pending)"
+                Toast.makeText(this@MainActivity, getString(R.string.moved_all_tracks_to_now_playing), Toast.LENGTH_SHORT).show()
+                if (activeTab == binding.varBtnAdd) {
+                    updateHeaderText()
+                    binding.txtStatus.text = "(${stagingTracks.size} tracks pending)"
+                }
+            }
         }
     }
     // --- END OF FIXED FUNCTION ---
@@ -2871,6 +2884,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         val newTracksToSave = stagingTracks.filter { tr -> allSavedTracks.none { it.uri == tr.uri } }
         if (newTracksToSave.isNotEmpty()) {
             allSavedTracks.addAll(newTracksToSave)
+            allSavedTracks.sortBy { it.title.lowercase() }
             saveTracks(allSavedTracks)
             Log.d("MainActivity", "Saved ${newTracksToSave.size} new tracks to master list")
         }
@@ -3046,6 +3060,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         val newTracksToSave = tracks.filter { tr -> allSavedTracks.none { it.uri == tr.uri } }
         if (newTracksToSave.isNotEmpty()) {
             allSavedTracks.addAll(newTracksToSave)
+            allSavedTracks.sortBy { it.title.lowercase() }
             saveTracks(allSavedTracks)
             Log.d("MainActivity", "Saved ${newTracksToSave.size} new tracks to master list")
         }

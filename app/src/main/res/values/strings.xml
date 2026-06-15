@@ -17,8 +17,8 @@
     <string name="clear_current_list">Clear Current List</string>
     <string name="add_files_to_staging">Add Files to Staging</string>
     <string name="create_new_playlist">Create New Playlist</string>
-    <string name="export_playlists">Export Playlists</string>
-    <string name="import_playlists">Import Playlists</string>
+    <string name="export_playlists">Export</string>
+    <string name="import_playlists">Import</string>
     <string name="upgrade_to_pro">Upgrade to Pro</string>
     <string name="fade_out">Fade Out</string>
     <string name="to_now_playing">Playing</string>
@@ -97,6 +97,7 @@
     <string name="perm_fail">"Perm fail: %1$s"</string>
     <string name="app_error_logcat">APP ERROR (Logcat)</string>
     <string name="app_error">"APP ERROR: %1$s"</string>
+    <string name="close">Close</string>
     <string name="enter_code">Enter code</string>
     <string name="enter_promo_code">Enter Promo Code</string>
     <string name="submit">Submit</string>
@@ -119,7 +120,7 @@
     <string name="flic_config">Flic Config</string>
     <string name="activate_trial">Activate 3-Month Trial</string>
     <string name="rate_review">Rate &amp; Review</string>
-    <string name="download_pc_receiver">Download PC Receiver</string>
+    <string name="download_pc_receiver">Receiver</string>
     <string name="download_receiver_desc">Use this link on your PC to download the receiver app:\n\n%1$s</string>
     <string name="copy_link">Copy Link</string>
     <string name="link_copied">Link copied to clipboard</string>
