@@ -126,6 +126,21 @@ public class Flic2SampleService extends Service {
                     stopIntent.setAction(MusicService.ACTION_STOP);
                     androidx.core.content.ContextCompat.startForegroundService(Flic2SampleService.this, stopIntent);
                     break;
+                case PLAY_PAUSE:
+                    Intent playPauseIntent = new Intent(Flic2SampleService.this, MusicService.class);
+                    playPauseIntent.setAction(MusicService.ACTION_PLAY_PAUSE);
+                    androidx.core.content.ContextCompat.startForegroundService(Flic2SampleService.this, playPauseIntent);
+                    break;
+                case SKIP_FORWARD:
+                    Intent nextIntent = new Intent(Flic2SampleService.this, MusicService.class);
+                    nextIntent.setAction(MusicService.ACTION_NEXT);
+                    androidx.core.content.ContextCompat.startForegroundService(Flic2SampleService.this, nextIntent);
+                    break;
+                case SKIP_BACKWARD:
+                    Intent prevIntent = new Intent(Flic2SampleService.this, MusicService.class);
+                    prevIntent.setAction(MusicService.ACTION_PREV);
+                    androidx.core.content.ContextCompat.startForegroundService(Flic2SampleService.this, prevIntent);
+                    break;
                 case NONE:
                 default:
                     break;
@@ -147,6 +162,17 @@ public class Flic2SampleService extends Service {
         @Override
         public void onReceive(Context context, Intent intent) {
             // The Application class's onCreate has already been called at this point, which is what we want
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        Flic2Manager manager = Flic2Manager.getInstance();
+        if (manager != null) {
+            for (Flic2Button button : manager.getButtons()) {
+                button.removeListener(buttonListener);
+            }
         }
     }
 

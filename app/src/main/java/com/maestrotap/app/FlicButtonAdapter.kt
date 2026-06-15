@@ -85,4 +85,7 @@ enum class FlicAction(val displayName: String) {
     VOLUME_UP("Volume Up"),
     VOLUME_DOWN("Volume Down"),
     STOP("Stop"),
+    PLAY_PAUSE("Play / Pause"),
+    SKIP_FORWARD("Skip Forward"),
+    SKIP_BACKWARD("Skip Backward")
 }
