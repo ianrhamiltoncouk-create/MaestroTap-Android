@@ -28,6 +28,7 @@ class FlicSecretMenuDialog : DialogFragment() {
     private lateinit var flicButtonAdapter: FlicButtonAdapter
     private val buttons = mutableListOf<Flic2Button>()
     private val actionMappings = mutableMapOf<String, FlicAction>()
+    private val disabledButtons = mutableSetOf<String>()
     private lateinit var prefs: SharedPreferences
 
 
@@ -116,6 +117,10 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
 
+            loadDisabledState()
+
+
+
             setupRecyclerView()
 
 
@@ -168,7 +173,7 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
 
-            flicButtonAdapter = FlicButtonAdapter(requireContext(), buttons, actionMappings,
+            flicButtonAdapter = FlicButtonAdapter(requireContext(), buttons, actionMappings, disabledButtons,
 
 
 
@@ -177,6 +182,18 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
                     saveActionMapping(button, event, action)
+
+
+
+                },
+
+
+
+                onDisabledChanged = { button, isDisabled ->
+
+
+
+                    saveDisabledState(button, isDisabled)
 
 
 
@@ -509,6 +526,66 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
             prefs.edit().putString(key, action.name).apply()
+
+
+
+        }
+
+
+
+    
+
+
+
+        private fun saveDisabledState(button: Flic2Button, isDisabled: Boolean) {
+
+
+
+            val key = "disabled_${button.bdAddr}"
+
+
+
+            prefs.edit().putBoolean(key, isDisabled).apply()
+
+
+
+        }
+
+
+
+    
+
+
+
+        private fun loadDisabledState() {
+
+
+
+            disabledButtons.clear()
+
+
+
+            Flic2Manager.getInstance().buttons.forEach { button ->
+
+
+
+                val key = "disabled_${button.bdAddr}"
+
+
+
+                if (prefs.getBoolean(key, false)) {
+
+
+
+                    disabledButtons.add(button.bdAddr)
+
+
+
+                }
+
+
+
+            }
 
 
 

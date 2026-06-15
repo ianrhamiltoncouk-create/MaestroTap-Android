@@ -109,6 +109,14 @@ public class Flic2SampleService extends Service {
 
         private void executeActionForEvent(Flic2Button button, String eventName) {
             SharedPreferences prefs = getSharedPreferences("flic_actions", Context.MODE_PRIVATE);
+            
+            // Check if this specific button is globally disabled within the app
+            String disabledKey = "disabled_" + button.getBdAddr();
+            if (prefs.getBoolean(disabledKey, false)) {
+                Log.d("Flic2SampleService", "Ignoring event for disabled button: " + button.getName());
+                return;
+            }
+
             String key = button.getBdAddr() + "_" + eventName;
             String actionName = prefs.getString(key, "NONE");
             Log.d("Flic2SampleService", "Button event: " + eventName + ", Action: " + actionName);

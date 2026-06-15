@@ -15,7 +15,9 @@ class FlicButtonAdapter(
     private val context: Context,
     private val buttons: List<Flic2Button>,
     private val actionMappings: MutableMap<String, FlicAction>,
+    private val disabledButtons: MutableSet<String>,
     private val onActionSelected: (button: Flic2Button, event: FlicButtonEvent, action: FlicAction) -> Unit,
+    private val onDisabledChanged: (button: Flic2Button, isDisabled: Boolean) -> Unit,
     private val onForgetButtonClicked: (button: Flic2Button) -> Unit
 ) : RecyclerView.Adapter<FlicButtonAdapter.ViewHolder>() {
 
@@ -38,10 +40,35 @@ class FlicButtonAdapter(
         private val singleClickSpinner: Spinner = itemView.findViewById(R.id.spnSingleClick)
         private val doubleClickSpinner: Spinner = itemView.findViewById(R.id.spnDoubleClick)
         private val holdSpinner: Spinner = itemView.findViewById(R.id.spnHold)
+        private val disableSwitch: android.widget.Switch = itemView.findViewById(R.id.swDisableButton)
         private val forgetButton: android.widget.ImageButton = itemView.findViewById(R.id.btnForget)
 
         fun bind(button: Flic2Button) {
             nameTextView.text = button.name
+
+            disableSwitch.setOnCheckedChangeListener(null)
+            disableSwitch.isChecked = disabledButtons.contains(button.bdAddr)
+            
+            // Dim the UI if disabled
+            val alpha = if (disableSwitch.isChecked) 0.5f else 1.0f
+            singleClickSpinner.alpha = alpha
+            doubleClickSpinner.alpha = alpha
+            holdSpinner.alpha = alpha
+            
+            disableSwitch.setOnCheckedChangeListener { _, isChecked ->
+                if (isChecked) {
+                    disabledButtons.add(button.bdAddr)
+                } else {
+                    disabledButtons.remove(button.bdAddr)
+                }
+                
+                val newAlpha = if (isChecked) 0.5f else 1.0f
+                singleClickSpinner.alpha = newAlpha
+                doubleClickSpinner.alpha = newAlpha
+                holdSpinner.alpha = newAlpha
+                
+                onDisabledChanged(button, isChecked)
+            }
 
             setupSpinner(singleClickSpinner, button, FlicButtonEvent.SINGLE_CLICK)
             setupSpinner(doubleClickSpinner, button, FlicButtonEvent.DOUBLE_CLICK)
