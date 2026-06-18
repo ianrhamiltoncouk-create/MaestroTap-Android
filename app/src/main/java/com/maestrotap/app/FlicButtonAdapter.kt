@@ -37,6 +37,7 @@ class FlicButtonAdapter(
 
     inner class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val nameTextView: TextView = itemView.findViewById(R.id.tvFlicButtonName)
+        private val statusTextView: TextView = itemView.findViewById(R.id.tvFlicButtonStatus)
         private val singleClickSpinner: Spinner = itemView.findViewById(R.id.spnSingleClick)
         private val doubleClickSpinner: Spinner = itemView.findViewById(R.id.spnDoubleClick)
         private val holdSpinner: Spinner = itemView.findViewById(R.id.spnHold)
@@ -45,6 +46,18 @@ class FlicButtonAdapter(
 
         fun bind(button: Flic2Button) {
             nameTextView.text = button.name
+            
+            val status = when (button.connectionState) {
+                0 -> "Disconnected" // CONNECTION_STATE_DISCONNECTED
+                1 -> "Connecting..." // CONNECTION_STATE_CONNECTING_BY_USER_INTENT
+                2 -> "Connecting..." // CONNECTION_STATE_CONNECTING_BY_AUTOMATIC_RECONNECT
+                3 -> "Connected" // CONNECTION_STATE_CONNECTED
+                4 -> "Disconnecting..." // CONNECTION_STATE_DISCONNECTING
+                else -> "Unknown (${button.connectionState})"
+            }
+            statusTextView.text = status
+            statusTextView.setTextColor(if (button.connectionState == 3) 
+                context.getColor(android.R.color.holo_green_light) else context.getColor(android.R.color.darker_gray))
 
             disableSwitch.setOnCheckedChangeListener(null)
             disableSwitch.isChecked = disabledButtons.contains(button.bdAddr)

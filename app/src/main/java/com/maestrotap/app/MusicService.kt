@@ -633,15 +633,49 @@ class MusicService : LifecycleService() {
                 val index = intent.getIntExtra(EXTRA_INDEX, -1)
                 if (index in playlistTrackIds.indices) {
                     player?.let { p ->
-                        if (p.isPlaying) {
-                            p.setOnCompletionListener {
-                                synchronized(activeSfxPlayers) { activeSfxPlayers.remove(it) }
-                                it.release()
+                        try {
+                            if (p.isPlaying) {
+                                p.stop()
                             }
-                            synchronized(activeSfxPlayers) { activeSfxPlayers.add(p) }
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Error stopping player on ACTION_SKIP_TO_INDEX: ${e.message}")
+                        }
+                        try {
+                            p.release()
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Error releasing player on ACTION_SKIP_TO_INDEX: ${e.message}")
                         }
                     }
                     player = null
+
+                    try {
+                        talkOverBedPlayer?.let {
+                            if (it.isPlaying) it.stop()
+                            it.release()
+                        }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error releasing talkOverBedPlayer on ACTION_SKIP_TO_INDEX: ${e.message}")
+                    }
+                    talkOverBedPlayer = null
+
+                    try {
+                        playerNext?.let {
+                            if (it.isPlaying) it.stop()
+                            it.release()
+                        }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error releasing playerNext on ACTION_SKIP_TO_INDEX: ${e.message}")
+                    }
+                    playerNext = null
+                    isNextPrepared = false
+                    nextTrackId = null
+
+                    synchronized(activeSfxPlayers) {
+                        activeSfxPlayers.forEach { try { if (it.isPlaying) it.stop(); it.release() } catch (_: Exception) {} }
+                        activeSfxPlayers.clear()
+                    }
+                    isFiringSfx = false
+
                     currentIndex = index
                     isPrepared = false
                     updateCurrentIndexInPrefs()

@@ -102,157 +102,89 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
         override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-
-
-
             super.onViewCreated(view, savedInstanceState)
-
-
-
             prefs = requireActivity().getSharedPreferences("flic_actions", Context.MODE_PRIVATE)
-
-
-
             loadActionMappings()
-
-
-
             loadDisabledState()
-
-
-
             setupRecyclerView()
-
-
-
             updateButtonList()
 
-
-
-    
-
-
-
             binding?.btnScan?.setOnClickListener {
-
-
-
                 if (hasPermissions()) {
-
-
-
                     startScan()
-
-
-
                 } else {
-
-
-
                     requestPermissions()
-
-
-
                 }
-
-
-
             }
 
-
-
+            binding?.btnRefresh?.setOnClickListener {
+                refreshButtons()
+            }
         }
 
+        private fun refreshButtons() {
+            val manager = Flic2Manager.getInstance()
+            if (manager == null) {
+                Toast.makeText(requireContext(), "Flic Manager not initialized", Toast.LENGTH_SHORT).show()
+                return
+            }
 
+            val buttonsToRefresh = manager.buttons
+            if (buttonsToRefresh.isEmpty()) {
+                Toast.makeText(requireContext(), "No buttons to refresh", Toast.LENGTH_SHORT).show()
+                return
+            }
 
-    
+            binding?.tvFlicStatus?.text = "Refreshing connections..."
 
+            for (button in buttonsToRefresh) {
+                // Disconnect and reconnect to force a "repair" of the link
+                button.disconnectOrAbortPendingConnection()
+                button.connect()
+            }
 
+            // Delay update to show "Refreshing" state briefly
+            view?.postDelayed({
+                updateButtonList()
+                Toast.makeText(requireContext(), "Refresh triggered for ${buttonsToRefresh.size} button(s)", Toast.LENGTH_SHORT).show()
+            }, 1500)
+        }
 
         private fun setupRecyclerView() {
-
-
-
             flicButtonAdapter = FlicButtonAdapter(requireContext(), buttons, actionMappings, disabledButtons,
-
-
-
                 onActionSelected = { button, event, action ->
-
-
-
                     saveActionMapping(button, event, action)
-
-
-
                 },
-
-
-
                 onDisabledChanged = { button, isDisabled ->
-
-
-
                     saveDisabledState(button, isDisabled)
-
-
-
                 },
-
-
-
                 onForgetButtonClicked = { button ->
-
-
-
                     forgetFlicButton(button)
-
-
-
                 }
-
-
-
             )
-
-
-
             binding?.rvFlicButtons?.layoutManager = LinearLayoutManager(context)
-
-
-
             binding?.rvFlicButtons?.adapter = flicButtonAdapter
-
-
-
         }
 
-
-
-    
-
-
-
         private fun updateButtonList() {
-
-
-
             buttons.clear()
+            val manager = Flic2Manager.getInstance()
+            buttons.addAll(manager.buttons)
 
-
-
-            buttons.addAll(Flic2Manager.getInstance().buttons)
-
-
+            // Add listeners to each button to track status changes in real-time while dialog is open
+            for (button in buttons) {
+                button.addListener(object : io.flic.flic2libandroid.Flic2ButtonListener() {
+                    override fun onConnect(button: Flic2Button) {
+                        activity?.runOnUiThread { flicButtonAdapter.notifyDataSetChanged() }
+                    }
+                    override fun onDisconnect(button: Flic2Button) {
+                        activity?.runOnUiThread { flicButtonAdapter.notifyDataSetChanged() }
+                    }
+                })
+            }
 
             flicButtonAdapter.notifyDataSetChanged()
-
-
-
             binding?.tvFlicStatus?.text = if (buttons.isEmpty()) "No buttons found. Press scan to begin." else "${buttons.size} button(s) found."
-
-
-
         }
 
 

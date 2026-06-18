@@ -1965,7 +1965,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         binding.btnSavePlaylist.isVisible = false
         binding.btnSavePlaylistBottom.isVisible = isPlaylists && viewingPlaylist != null
         binding.mainControlsContainer.isVisible = !isCamera
-        binding.topBar.isVisible = !isCamera
+        binding.topControls.isVisible = !isCamera
         binding.bottomControls.isVisible = !isCamera
 
         // --- FULL SCREEN CAMERA FIX ---
