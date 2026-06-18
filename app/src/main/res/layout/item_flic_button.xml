@@ -15,21 +15,16 @@
 
         <TextView
             android:id="@+id/tvFlicButtonName"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:text="Flic Button"
             android:textSize="16sp"
             android:textStyle="bold" />
 
-        <TextView
-            android:id="@+id/tvFlicButtonStatus"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
-            android:text="Checking..."
-            android:textSize="12sp"
-            android:textColor="@color/light_gray" />
+        <View
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
 
         <Switch
             android:id="@+id/swDisableButton"
@@ -46,6 +41,16 @@
             android:src="@android:drawable/ic_menu_delete"
             android:tooltipText="Forget this button" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvFlicButtonStatus"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="4dp"
+        android:text="Checking..."
+        android:textSize="12sp"
+        android:textColor="@color/light_gray" />
 
     <LinearLayout
         android:layout_width="match_parent"

@@ -358,8 +358,27 @@ class MusicService : LifecycleService() {
                     
                     val duration = sfxDurationMap[uriStr] ?: 0L
                     if (duration in 1..8000L && !sfxMap.containsKey(uriStr)) {
-                        contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
-                            soundPool?.load(afd, 1)?.let { if (it != -1) sfxMap[uriStr] = it }
+                        try {
+                            val afd = contentResolver.openAssetFileDescriptor(uri, "r")
+                            if (afd != null) {
+                                val pool = soundPool
+                                if (pool != null) {
+                                    if (Build.VERSION.SDK_INT >= 29) {
+                                        afd.use {
+                                            val sampleId = pool.load(it, 1)
+                                            if (sampleId != -1) sfxMap[uriStr] = sampleId
+                                        }
+                                    } else {
+                                        // On Android 9 and lower, let SoundPool close the AssetFileDescriptor
+                                        val sampleId = pool.load(afd, 1)
+                                        if (sampleId != -1) sfxMap[uriStr] = sampleId
+                                    }
+                                } else {
+                                    afd.close()
+                                }
+                            }
+                        } catch (e: Exception) {
+                            Log.e(TAG, "SoundPool load failed for $uriStr: ${e.message}")
                         }
                     }
                 }
@@ -380,9 +399,8 @@ class MusicService : LifecycleService() {
                     Log.d(TAG, "Pre-arming MediaPlayer for SFX: $uriStr")
                     mp.setDataSourceSafe(applicationContext, Uri.parse(uriStr))
                     val attrs = AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .setFlags(AudioAttributes.FLAG_AUDIBILITY_ENFORCED)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build()
                     mp.setAudioAttributes(attrs)
                     
@@ -1489,14 +1507,15 @@ class MusicService : LifecycleService() {
         return try {
             val retriever = android.media.MediaMetadataRetriever()
             val uri = Uri.parse(uriStr)
-            if (uri.scheme == "content" || uri.scheme == "file") {
+            val time = if (uri.scheme == "content" || uri.scheme == "file") {
                 contentResolver.openFileDescriptor(uri, "r")?.use { fd ->
                     retriever.setDataSource(fd.fileDescriptor)
+                    retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
                 }
             } else {
                 retriever.setDataSource(uriStr, HashMap<String, String>())
+                retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
             }
-            val time = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
             retriever.release()
             time?.toLong() ?: 0L
         } catch (_: Exception) { 0L }
@@ -1575,8 +1594,8 @@ class MusicService : LifecycleService() {
             val mp = MediaPlayer()
             mp.setDataSourceSafe(applicationContext, Uri.parse(uriStr))
             mp.setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build())
             mp.setVolume(fv, fv)
             synchronized(activeSfxPlayers) { activeSfxPlayers.add(mp) }
@@ -1712,7 +1731,7 @@ class MusicService : LifecycleService() {
     }
 
     private fun MediaPlayer.setDataSourceSafe(context: Context, uri: Uri) {
-        if (uri.scheme == "content" || uri.scheme == "file") {
+        if (Build.VERSION.SDK_INT >= 29 && (uri.scheme == "content" || uri.scheme == "file")) {
             val pfd = try {
                 context.contentResolver.openFileDescriptor(uri, "r")
             } catch (e: Exception) {

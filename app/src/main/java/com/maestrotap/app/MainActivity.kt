@@ -605,6 +605,18 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        if (Build.VERSION.SDK_INT == 28) {
+            binding.titleBadgeContainer.orientation = LinearLayout.VERTICAL
+            binding.titleBadgeContainer.gravity = android.view.Gravity.START
+
+            val proParams = binding.proLabel.layoutParams as LinearLayout.LayoutParams
+            proParams.marginStart = 0
+            proParams.topMargin = (4 * resources.displayMetrics.density).toInt()
+            binding.proLabel.layoutParams = proParams
+
+            binding.sessionTimer.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f)
+        }
+
         initialPaddingLeft = binding.rootLayout.paddingLeft
         initialPaddingTop = binding.rootLayout.paddingTop
         initialPaddingRight = binding.rootLayout.paddingRight

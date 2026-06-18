@@ -36,6 +36,10 @@ class SettingsDialog : DialogFragment() {
 
         val prefs = requireContext().getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
 
+        binding.btnCloseDialog.setOnClickListener {
+            dismiss()
+        }
+
         binding.btnLanguageSettings.setOnClickListener {
             (activity as? MainActivity)?.showLanguageDialog()
             dismiss()

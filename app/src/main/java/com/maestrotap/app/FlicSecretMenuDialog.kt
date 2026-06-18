@@ -109,6 +109,20 @@ class FlicSecretMenuDialog : DialogFragment() {
             setupRecyclerView()
             updateButtonList()
 
+            // On Android 9, move the tvFlicStatus above the scan/refresh buttons
+            if (Build.VERSION.SDK_INT == 28) {
+                val container = binding?.flicDialogContainer
+                val buttonsLayout = binding?.layoutButtons
+                val statusText = binding?.tvFlicStatus
+                if (container != null && buttonsLayout != null && statusText != null) {
+                    container.removeView(statusText)
+                    val index = container.indexOfChild(buttonsLayout)
+                    if (index >= 0) {
+                        container.addView(statusText, index)
+                    }
+                }
+            }
+
             binding?.btnScan?.setOnClickListener {
                 if (hasPermissions()) {
                     startScan()
@@ -119,6 +133,10 @@ class FlicSecretMenuDialog : DialogFragment() {
 
             binding?.btnRefresh?.setOnClickListener {
                 refreshButtons()
+            }
+
+            binding?.btnCloseDialog?.setOnClickListener {
+                dismiss()
             }
         }
 

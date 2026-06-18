@@ -215,6 +215,7 @@
     <string name="delete_selection_confirmation">"Are you sure you want to delete %1$d selected tracks? This action is permanent."</string>
     <string name="privacy_policy" translatable="false">Privacy Policy</string>
     <string name="pro">PRO</string>
+    <string name="pro_badge_text">P\nR\nO</string>
     <string name="long_press_to_delete">Long press to delete</string>
     <string name="empty">Empty</string>
     <string name="reset_timer">Reset Timer</string>

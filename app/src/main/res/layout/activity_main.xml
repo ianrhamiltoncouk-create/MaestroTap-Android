@@ -23,32 +23,44 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
+            android:gravity="center_vertical"
             android:layout_marginBottom="16dp">
 
-            <TextView
-                android:id="@+id/appTitle"
+            <LinearLayout
+                android:id="@+id/titleBadgeContainer"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/app_name"
-                android:textColor="@color/colorWhite"
-                android:textSize="24sp"
-                android:textStyle="bold" />
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
 
-            <TextView
-                android:id="@+id/proLabel"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/pro"
-                android:textColor="@color/colorWhite"
-                android:background="@drawable/pro_label_background"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:paddingTop="2dp"
-                android:paddingBottom="2dp"
-                android:layout_marginStart="8dp"
-                android:visibility="gone"
-                android:textStyle="bold"
-                android:textSize="12sp" />
+                <TextView
+                    android:id="@+id/appTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/app_name"
+                    android:textColor="@color/colorWhite"
+                    android:textSize="@dimen/top_bar_title_size"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/proLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/pro_badge_text"
+                    android:textColor="@color/colorWhite"
+                    android:background="@drawable/pro_label_background"
+                    android:paddingStart="@dimen/pro_badge_padding_horizontal"
+                    android:paddingEnd="@dimen/pro_badge_padding_horizontal"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="2dp"
+                    android:layout_marginStart="8dp"
+                    android:visibility="gone"
+                    android:textStyle="bold"
+                    android:textSize="@dimen/pro_badge_text_size"
+                    android:gravity="center"
+                    android:lineSpacingMultiplier="0.9" />
+
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/sessionTimer"
@@ -56,8 +68,8 @@
                 android:layout_height="wrap_content"
                 android:text="00:00:00"
                 android:textColor="@color/colorWhite"
-                android:textSize="18sp"
-                android:layout_marginStart="16dp"
+                android:textSize="@dimen/timer_text_size"
+                android:layout_marginStart="@dimen/timer_margin_start"
                 android:visibility="gone" />
 
             <ImageButton
@@ -71,7 +83,7 @@
                 android:visibility="gone"
                 android:layout_marginStart="4dp"
                 android:scaleX="0.75"
-                android:scaleY="0.75"/>
+                android:scaleY="0.75" />
 
             <View
                 android:layout_width="0dp"
