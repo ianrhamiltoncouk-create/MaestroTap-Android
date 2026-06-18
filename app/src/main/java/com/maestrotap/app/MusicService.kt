@@ -378,7 +378,7 @@ class MusicService : LifecycleService() {
                     preArmedPlayers[uriStr] = mp
                     
                     Log.d(TAG, "Pre-arming MediaPlayer for SFX: $uriStr")
-                    mp.setDataSource(applicationContext, Uri.parse(uriStr))
+                    mp.setDataSourceSafe(applicationContext, Uri.parse(uriStr))
                     val attrs = AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -942,7 +942,7 @@ class MusicService : LifecycleService() {
         try {
             if (playerNext == null) playerNext = createPlayer()
             playerNext?.reset()
-            playerNext?.setDataSource(applicationContext, trackData.uri!!)
+            playerNext?.let { it.setDataSourceSafe(applicationContext, trackData.uri!!) }
             playerNext?.setOnPreparedListener {
                 isNextPrepared = true
                 nextTrackId = nextId
@@ -1065,7 +1065,7 @@ class MusicService : LifecycleService() {
         
         return try {
             p.reset()
-            p.setDataSource(applicationContext, uri)
+            p.setDataSourceSafe(applicationContext, uri)
             p.setOnPreparedListener {
                 isPrepared = true
                 isPreparing = false
@@ -1573,7 +1573,7 @@ class MusicService : LifecycleService() {
         Log.d(TAG, "fireSfx: Manual MediaPlayer fallback for $uriStr")
         try {
             val mp = MediaPlayer()
-            mp.setDataSource(applicationContext, Uri.parse(uriStr))
+            mp.setDataSourceSafe(applicationContext, Uri.parse(uriStr))
             mp.setAudioAttributes(AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -1709,5 +1709,23 @@ class MusicService : LifecycleService() {
     private fun adjustVolume(dir: Int) {
         audioMgr.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
         syncMasterVolumeToReceiver()
+    }
+
+    private fun MediaPlayer.setDataSourceSafe(context: Context, uri: Uri) {
+        if (uri.scheme == "content" || uri.scheme == "file") {
+            val pfd = try {
+                context.contentResolver.openFileDescriptor(uri, "r")
+            } catch (e: Exception) {
+                Log.e(TAG, "setDataSourceSafe openFileDescriptor failed for $uri: ${e.message}")
+                null
+            }
+            if (pfd != null) {
+                pfd.use {
+                    this.setDataSource(it.fileDescriptor)
+                }
+                return
+            }
+        }
+        this.setDataSource(context, uri)
     }
 }

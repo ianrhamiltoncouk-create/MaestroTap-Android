@@ -100,6 +100,10 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         permissions.add(Manifest.permission.CAMERA)
         permissions.add(Manifest.permission.RECORD_AUDIO)
         
+        if (Build.VERSION.SDK_INT < 33) {
+            permissions.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        
         if (Build.VERSION.SDK_INT < 31) {
             permissions.add(Manifest.permission.ACCESS_FINE_LOCATION)
         } else {
@@ -118,6 +122,10 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.POST_NOTIFICATIONS)
         permissions.add(Manifest.permission.CAMERA)
         permissions.add(Manifest.permission.RECORD_AUDIO)
+
+        if (Build.VERSION.SDK_INT < 33) {
+            permissions.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
 
         if (Build.VERSION.SDK_INT < 31) {
             permissions.add(Manifest.permission.ACCESS_FINE_LOCATION)
