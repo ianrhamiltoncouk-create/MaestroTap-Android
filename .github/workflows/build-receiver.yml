@@ -1,0 +1,89 @@
+name: Build Receiver Executable (macOS & Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'receiver.py'
+      - 'MaestroTap_Receiver.spec'
+      - '.github/workflows/**'
+  release:
+    types: [ published ]
+
+jobs:
+  build-macos:
+    name: Build macOS Receiver (Apple)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install System Dependencies (FFmpeg & ZBar)
+        run: |
+          brew update
+          brew install ffmpeg zbar
+
+      - name: Install Python Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller opencv-python pyzbar pyvirtualcam numpy pygame qrcode pillow
+
+      - name: Build Receiver with PyInstaller
+        run: |
+          pyinstaller MaestroTap_Receiver.spec --noconfirm
+
+      - name: Package macOS App Bundle
+        run: |
+          cd dist
+          if [ -d "MaestroTap_Receiver.app" ]; then
+            zip -r MaestroTap_Receiver_macOS.zip MaestroTap_Receiver.app
+          else
+            zip -r MaestroTap_Receiver_macOS.zip MaestroTap_Receiver
+          fi
+
+      - name: Upload macOS Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MaestroTap-Receiver-macOS
+          path: dist/MaestroTap_Receiver_macOS.zip
+
+      - name: Upload to GitHub Release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/MaestroTap_Receiver_macOS.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build-windows:
+    name: Build Windows Receiver
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller opencv-python pyzbar pyvirtualcam numpy pygame qrcode pillow
+
+      - name: Build Receiver with PyInstaller
+        run: |
+          pyinstaller MaestroTap_Receiver.spec --noconfirm
+
+      - name: Upload Windows Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MaestroTap-Receiver-Windows
+          path: dist/MaestroTap_Receiver.exe

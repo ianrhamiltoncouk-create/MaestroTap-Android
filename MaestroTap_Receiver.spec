@@ -1,14 +1,45 @@
 # -*- mode: python ; coding: utf-8 -*-
+import sys
+import os
+import shutil
+
+binaries = []
+datas = []
+
+if sys.platform.startswith('win'):
+    import site
+    sp_dirs = site.getsitepackages() if hasattr(site, 'getsitepackages') else []
+    sp_dirs.append(os.path.dirname(sys.executable))
+    for sp in sp_dirs:
+        pyzbar_dir = os.path.join(sp, 'pyzbar')
+        iconv = os.path.join(pyzbar_dir, 'libiconv.dll')
+        zbar = os.path.join(pyzbar_dir, 'libzbar-64.dll')
+        if os.path.exists(iconv) and os.path.exists(zbar):
+            binaries.append((iconv, 'pyzbar'))
+            binaries.append((zbar, 'pyzbar'))
+            break
+    if os.path.exists('ffplay.exe'):
+        datas.append(('ffplay.exe', '.'))
+elif sys.platform == 'darwin':
+    ffplay_path = shutil.which('ffplay')
+    if ffplay_path:
+        datas.append((ffplay_path, '.'))
+    for zbar_lib in [
+        '/opt/homebrew/lib/libzbar.dylib',
+        '/usr/local/lib/libzbar.dylib',
+        '/opt/homebrew/opt/zbar/lib/libzbar.dylib',
+        '/usr/local/opt/zbar/lib/libzbar.dylib'
+    ]:
+        if os.path.exists(zbar_lib):
+            binaries.append((zbar_lib, '.'))
+            break
 
 a = Analysis(
     ['receiver.py'],
     pathex=[],
-    binaries=[
-        ('C:\\Users\\vida_\\AppData\\Local\\Programs\\Python\\Python313\\Lib\\site-packages\\pyzbar\\libiconv.dll', 'pyzbar'),
-        ('C:\\Users\\vida_\\AppData\\Local\\Programs\\Python\\Python313\\Lib\\site-packages\\pyzbar\\libzbar-64.dll', 'pyzbar')
-    ],
-    datas=[('ffplay.exe', '.')],
-    hiddenimports=['cv2', 'pyzbar', 'pyvirtualcam', 'numpy', 'pygame', 'pygame.mixer', 'qrcode'],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=['cv2', 'pyzbar', 'pyvirtualcam', 'numpy', 'pygame', 'pygame.mixer', 'qrcode', 'PIL', 'PIL.Image', 'PIL.ImageTk', 'tkinter'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -38,3 +69,12 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
 )
+
+if sys.platform == 'darwin':
+    app = BUNDLE(
+        exe,
+        name='MaestroTap_Receiver.app',
+        icon=None,
+        bundle_identifier='com.maestrotap.receiver',
+    )
+
