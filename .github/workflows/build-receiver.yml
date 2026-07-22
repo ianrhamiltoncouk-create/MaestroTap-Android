@@ -25,7 +25,10 @@ jobs:
           python-version: '3.11'
 
       - name: Install System Dependencies (FFmpeg & ZBar)
+        env:
+          HOMEBREW_NO_REQUIRE_TAP_TRUST: 1
         run: |
+          brew untap aws/tap || true
           brew update
           brew install ffmpeg zbar
 
