@@ -30,6 +30,7 @@ jobs:
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
       ARCHFLAGS: "-arch x86_64"
+      TARGET_ARCH: "x86_64"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -55,7 +56,7 @@ jobs:
 
       - name: Build Receiver with PyInstaller (Intel x86_64)
         run: |
-          pyinstaller MaestroTap_Receiver.spec --noconfirm --target-arch x86_64
+          pyinstaller MaestroTap_Receiver.spec --noconfirm
 
       - name: Package macOS App Bundle
         run: |
