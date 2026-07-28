@@ -26,17 +26,19 @@ jobs:
   build-macos-intel-bigsur:
     name: Build macOS Receiver (Big Sur 11.0+)
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'macos-bigsur-intel' }}
-    runs-on: macos-13
+    runs-on: macos-latest
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
+      ARCHFLAGS: "-arch x86_64"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Set up Python (Intel x64)
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          architecture: 'x64'
 
       - name: Install System Dependencies (FFmpeg & ZBar)
         env:
@@ -51,9 +53,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install pyinstaller opencv-python pyzbar pyvirtualcam numpy pygame qrcode pillow
 
-      - name: Build Receiver with PyInstaller
+      - name: Build Receiver with PyInstaller (Intel x86_64)
         run: |
-          pyinstaller MaestroTap_Receiver.spec --noconfirm
+          pyinstaller MaestroTap_Receiver.spec --noconfirm --target-arch x86_64
 
       - name: Package macOS App Bundle
         run: |
