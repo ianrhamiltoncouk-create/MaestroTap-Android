@@ -24,9 +24,9 @@ on:
 
 jobs:
   build-macos-intel-bigsur:
-    name: Build macOS Receiver (Big Sur / Intel)
+    name: Build macOS Receiver (Big Sur 11.0+)
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'macos-bigsur-intel' }}
-    runs-on: macos-13
+    runs-on: macos-latest
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
