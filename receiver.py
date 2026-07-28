@@ -19,19 +19,22 @@ try:
     # Balanced buffer at 2048 to prevent blips while maintaining low latency
     pygame.mixer.pre_init(44100, -16, 2, 2048)
     PYGAME_AVAILABLE = True
-except ImportError:
+except Exception as e:
+    print(f"pygame load warning: {e}", flush=True)
     PYGAME_AVAILABLE = False
 
 try:
     import pyvirtualcam
     VIRTUALCAM_AVAILABLE = True
-except ImportError:
+except Exception as e:
+    print(f"pyvirtualcam load warning: {e}", flush=True)
     VIRTUALCAM_AVAILABLE = False
 
 try:
     from pyzbar.pyzbar import decode
     ZBAR_AVAILABLE = True
-except ImportError:
+except Exception as e:
+    print(f"zbar load warning: {e}", flush=True)
     ZBAR_AVAILABLE = False
 
 # --- Terminal Logging ---
@@ -54,18 +57,39 @@ PORT_UDP = 9999
 PORT_TCP_CMD = 10000
 
 # --- Logging Setup ---
+def get_user_data_dir():
+    if sys.platform == 'darwin':
+        path = os.path.expanduser("~/Library/Application Support/MaestroTap")
+    elif sys.platform.startswith('win'):
+        path = os.path.join(os.environ.get('APPDATA', os.path.expanduser('~')), "MaestroTap")
+    else:
+        path = os.path.expanduser("~/.maestrotap")
+    os.makedirs(path, exist_ok=True)
+    return path
+
 def get_base_dir():
     if getattr(sys, 'frozen', False):
-        return os.path.dirname(sys.executable)
+        base = os.path.dirname(sys.executable)
+        if os.access(base, os.W_OK):
+            return base
+        return get_user_data_dir()
     return os.path.dirname(os.path.abspath(__file__))
 
-log_path = os.path.join(get_base_dir(), "receiver_log.txt")
-logging.basicConfig(
-    filename=log_path,
-    level=logging.DEBUG,
-    format='%(asctime)s [%(levelname)s] %(message)s',
-    filemode='w'
-)
+try:
+    log_dir = get_user_data_dir()
+    log_path = os.path.join(log_dir, "receiver_log.txt")
+    logging.basicConfig(
+        filename=log_path,
+        level=logging.DEBUG,
+        format='%(asctime)s [%(levelname)s] %(message)s',
+        filemode='w'
+    )
+except Exception as _log_e:
+    try:
+        logging.basicConfig(level=logging.DEBUG)
+    except:
+        pass
+
 logging.info(f"--- MaestroTap Receiver {VERSION} Starting ---")
 
 def log_debug(msg):
@@ -886,6 +910,20 @@ class ReceiverApp:
         self.info_var.set("Ready...")
 
 if __name__ == "__main__":
-    root = tk.Tk()
-    app = ReceiverApp(root)
-    root.mainloop()
+    try:
+        root = tk.Tk()
+        app = ReceiverApp(root)
+        root.mainloop()
+    except Exception as fatal_e:
+        import traceback
+        tb_str = traceback.format_exc()
+        print(f"FATAL STARTUP ERROR:\n{tb_str}", flush=True)
+        try:
+            logging.error(f"FATAL STARTUP ERROR: {tb_str}")
+        except: pass
+        try:
+            r = tk.Tk()
+            r.withdraw()
+            messagebox.showerror("MaestroTap Receiver Fatal Error", f"Application failed to start:\n\n{fatal_e}\n\n{tb_str}")
+        except: pass
+        sys.exit(1)
