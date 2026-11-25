@@ -18,8 +18,12 @@ if sys.platform.startswith('win'):
             binaries.append((iconv, 'pyzbar'))
             binaries.append((zbar, 'pyzbar'))
             break
-    if os.path.exists('ffplay.exe'):
-        datas.append(('ffplay.exe', '.'))
+    # Bundle ffplay from either the project directory or PATH. Previously the
+    # Windows build only checked the project root, producing an EXE that accepted
+    # camera streams but could not display them on another computer.
+    ffplay_path = os.path.abspath('ffplay.exe') if os.path.exists('ffplay.exe') else shutil.which('ffplay.exe')
+    if ffplay_path:
+        binaries.append((ffplay_path, '.'))
 elif sys.platform == 'darwin':
     ffplay_path = shutil.which('ffplay')
     if ffplay_path:
@@ -39,7 +43,7 @@ a = Analysis(
     pathex=[],
     binaries=binaries,
     datas=datas,
-    hiddenimports=['cv2', 'pyzbar', 'pyvirtualcam', 'numpy', 'pygame', 'pygame.mixer', 'qrcode', 'PIL', 'PIL.Image', 'PIL.ImageTk', 'tkinter'],
+    hiddenimports=['cryptography', 'cryptography.hazmat.primitives.ciphers.aead', 'cv2', 'pyzbar', 'pyvirtualcam', 'numpy', 'pygame', 'pygame.mixer', 'qrcode', 'PIL', 'PIL.Image', 'PIL.ImageTk', 'tkinter'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

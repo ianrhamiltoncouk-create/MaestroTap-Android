@@ -52,7 +52,7 @@ jobs:
       - name: Install Python Dependencies (x86_64)
         run: |
           arch -x86_64 python -m pip install --upgrade pip
-          arch -x86_64 python -m pip install --no-cache-dir pyinstaller opencv-python pyzbar pyvirtualcam numpy pygame qrcode pillow
+          arch -x86_64 python -m pip install --no-cache-dir pyinstaller cryptography opencv-python pyzbar pyvirtualcam numpy pygame qrcode pillow
 
       - name: Build Receiver with PyInstaller (Intel x86_64)
         run: |
@@ -107,7 +107,7 @@ jobs:
       - name: Install Python Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pyinstaller opencv-python pyzbar pyvirtualcam numpy pygame qrcode pillow
+          pip install pyinstaller cryptography opencv-python pyzbar pyvirtualcam numpy pygame qrcode pillow
 
       - name: Build Receiver with PyInstaller
         run: |
@@ -152,7 +152,7 @@ jobs:
       - name: Install Python Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pyinstaller opencv-python pyzbar pyvirtualcam numpy pygame qrcode pillow
+          pip install pyinstaller cryptography opencv-python pyzbar pyvirtualcam numpy pygame qrcode pillow
 
       - name: Build Receiver with PyInstaller
         run: |

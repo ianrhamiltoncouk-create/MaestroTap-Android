@@ -64,7 +64,7 @@ class ProVersionManager(
             val prefs = context.getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
             
             // 1. Check Permanent Promo
-            val hasPromo = prefs.getBoolean("is_pro_promo", false)
+            val hasPromo = BuildConfig.DEBUG && prefs.getBoolean("is_pro_promo", false)
             
             // 2. Check 3-Month Promo (linked to hardware)
             val promoStartTime = prefs.getLong("promo_3m_start_time", 0L)
@@ -115,6 +115,9 @@ class ProVersionManager(
      * Returns a status message.
      */
     fun validatePromoCode(enteredCode: String): String {
+        // Offline promo secrets embedded in a release APK are recoverable and
+        // cannot provide authorization. Keep these only for local debug testing.
+        if (!BuildConfig.DEBUG) return "INVALID"
         // --- 1. Define Valid Codes (You can add more to this list) ---
         val valid3MonthCodes = listOf("MAESTRO_90_DAYS", "PRO_SPRING_2026", "SPECIAL_GIFT_3M")
         

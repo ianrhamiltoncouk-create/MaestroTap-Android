@@ -81,7 +81,12 @@ data class Track(
 
                 Track(
                     uri = uri,
-                    title = json.optString("title", context.getUriLabel(uri)),
+                    // JSONObject evaluates function arguments eagerly. Passing
+                    // getUriLabel(uri) as optString's default queried the URI even
+                    // when a saved title existed; stale grants on Android 9 then
+                    // caused the entire track to be discarded by the catch below.
+                    title = json.optString("title").takeIf { it.isNotBlank() }
+                        ?: context.getUriLabel(uri),
                     startMs = json.optLong("startMs", 0),
                     endMs = if (json.has("endMs")) json.getLong("endMs") else null,
                     isLooping = json.optBoolean("isLooping", false),
@@ -139,11 +144,7 @@ fun Context.loadTracks(): List<Track> {
             for (i in 0 until jsonArray.length()) {
                 val trackJson: JSONObject = jsonArray.getJSONObject(i)
                 Track.fromJson(trackJson, this@loadTracks)?.let { track: Track ->
-                    if (canReadUri(track.uri)) {
-                        add(track)
-                    } else {
-                        Log.w("AppHelpers", "Permission lost for saved track: ${track.uri}")
-                    }
+                    add(track)
                 }
             }
         }
@@ -177,6 +178,53 @@ fun Context.loadPlaylists(): List<Playlist> {
         Log.e("AppHelpers", "Failed to parse stored playlists", e)
         emptyList()
     }
+}
+
+/* ------------ Smart Track Resolution & Auto-Healing ------------ */
+
+fun getUriFileName(uri: Uri): String? {
+    if (uri.scheme == "maestrotap") return null
+    val path = uri.path ?: uri.toString()
+    val unescaped = Uri.decode(path)
+    val name = unescaped.substringAfterLast('/').substringAfterLast('%')
+    return if (name.isNotBlank()) name.trim().lowercase() else null
+}
+
+fun List<Track>.findTrackForUri(targetUri: Uri): Track? {
+    if (targetUri.scheme == "maestrotap") {
+        return Track(uri = targetUri, title = targetUri.toString())
+    }
+    // 1. Try exact URI match
+    firstOrNull { it.uri == targetUri }?.let { return it }
+
+    // 2. Try fallback match by filename / last path segment
+    val targetFileName = getUriFileName(targetUri) ?: return null
+    return firstOrNull { getUriFileName(it.uri) == targetFileName }
+}
+
+fun Playlist.resolveTracks(allSavedTracks: List<Track>, onHealNeeded: (() -> Unit)? = null): List<Track> {
+    var didHeal = false
+    val resolved = mutableListOf<Track>()
+
+    for (i in 0 until trackUris.size) {
+        val uri = trackUris[i]
+        if (uri.scheme == "maestrotap") {
+            resolved.add(Track(uri = uri, title = uri.toString()))
+            continue
+        }
+        val match = allSavedTracks.findTrackForUri(uri)
+        if (match != null) {
+            resolved.add(match)
+            if (match.uri != uri) {
+                trackUris[i] = match.uri
+                didHeal = true
+            }
+        }
+    }
+    if (didHeal && onHealNeeded != null) {
+        onHealNeeded()
+    }
+    return resolved
 }
 
 // Save the state of the active lists
@@ -215,13 +263,12 @@ fun Context.loadActiveListsState(allSavedTracks: List<Track>): Pair<List<LoadedL
         val jsonArray = JSONArray(jsonString)
         val loadedLists = mutableListOf<LoadedListInfo>()
         val allTracksMapById = allSavedTracks.associateBy { it.id } // Map IDs to Tracks for quick lookup
-        val allTracksMapByUri = allSavedTracks.associateBy { it.uri } // Map URIs to Tracks for fallback
 
         for (i in 0 until jsonArray.length()) {
             val savedListJson = jsonArray.getJSONObject(i)
             val savedList = SavedActiveList.fromJson(savedListJson)
 
-            // Reconstruct the track list by looking up IDs first, then falling back to URIs
+            // Reconstruct the track list by looking up IDs first, then falling back to URIs/names
             val tracks = if (savedList.trackIds.isNotEmpty()) {
                 savedList.trackIds.mapNotNull { id ->
                     allTracksMapById[id]
@@ -229,7 +276,7 @@ fun Context.loadActiveListsState(allSavedTracks: List<Track>): Pair<List<LoadedL
             } else {
                 savedList.trackUris.mapNotNull { uriString ->
                     try {
-                        allTracksMapByUri[Uri.parse(uriString)]
+                        allSavedTracks.findTrackForUri(Uri.parse(uriString))
                     } catch (e: Exception) {
                         Log.w("AppHelpers", "Failed to parse URI $uriString while loading active lists", e)
                         null
@@ -246,17 +293,13 @@ fun Context.loadActiveListsState(allSavedTracks: List<Track>): Pair<List<LoadedL
         }
         Log.d("AppHelpers", "Loaded ${loadedLists.size} active lists state, saved index $savedIndex")
         // Ensure savedIndex is valid for the loaded lists
-        val finalIndex = savedIndex.coerceIn(0, (loadedLists.size - 1).coerceAtLeast(0)) // Ensure index isn't negative if list is empty
+        val finalIndex = savedIndex.coerceIn(0, (loadedLists.size - 1).coerceAtLeast(0))
         return Pair(loadedLists, finalIndex)
     } catch (e: Exception) {
         Log.e("AppHelpers", "Failed to parse saved active lists state", e)
         return Pair(emptyList(), 0)
     }
 }
-
-
-
-// NOTE: toAudioTracks is NOT in this file, it will be in MainActivity.
 
 /* ------------ General Helpers (As extension functions) ------------ */
 
@@ -276,11 +319,15 @@ fun Context.getUriLabel(uri: Uri): String {
 
 fun Context.canReadUri(uri: Uri): Boolean {
     if (uri.scheme == "maestrotap") return true
-    val hasPersistedPermission: Boolean = contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+    val uriString = uri.toString()
+    val uriPath = uri.path ?: ""
+    val hasPersistedPermission: Boolean = contentResolver.persistedUriPermissions.any {
+        it.isReadPermission && (it.uri == uri || (it.uri.path != null && uriPath.contains(it.uri.path!!)))
+    }
     if (hasPersistedPermission) return true
     return try {
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.close()
-        true
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { true } ?: false
     } catch (e: SecurityException) { false }
     catch (e: Exception) { false }
 }

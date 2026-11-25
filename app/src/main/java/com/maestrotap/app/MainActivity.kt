@@ -70,24 +70,18 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     private lateinit var binding: ActivityMainBinding
 
     private val PERMISSION_REQUEST_CODE = 1
+    private val STORAGE_PERMISSION_REQUEST_CODE = 2
 
     companion object {
         const val RESULT_SUCCESS = 0
-        const val RESULT_FAILED = 1
-        const val RESULT_TIMED_OUT = 2
-        const val RESULT_CANCELED = 3
-
-        const val FAILURE_ALREADY_CONNECTED_TO_ANOTHER_DEVICE = 0
-        const val FAILURE_ALREADY_PAIRED_WITH_THIS_DEVICE = 1
-        const val FAILURE_LOCATION_PERMISSION_MISSING = 2
-        const val FAILURE_BLUETOOTH_PERMISSION_MISSING = 3
-        const val FAILURE_BLUETOOTH_OFF = 4
-        const val FAILURE_NOT_FOUND = 5
-        const val FAILURE_GENERIC_ERROR = 6
-        const val FAILURE_APP_CREDENTIALS_NOT_MATCHING_DENIED_BY_APP = 7
-        const val FAILURE_APP_CREDENTIALS_NOT_MATCHING_DENIED_BY_BUTTON = 8
-        const val FAILURE_GENUINE_CHECK_FAILED = 9
-        const val FAILURE_BUTTON_NOT_IN_PAIRABLE_MODE = 10
+        const val RESULT_FAILED_ALREADY_RUNNING = 1
+        const val RESULT_FAILED_BLUETOOTH_OFF = 2
+        const val RESULT_FAILED_SCAN_ERROR = 3
+        const val RESULT_FAILED_NO_NEW_BUTTONS_FOUND = 4
+        const val RESULT_FAILED_BUTTON_ALREADY_CONNECTED_TO_OTHER_DEVICE = 5
+        const val RESULT_FAILED_CONNECT_TIMED_OUT = 6
+        const val RESULT_FAILED_VERIFY_TIMED_OUT = 7
+        const val RESULT_SYSTEM_PAIRING_DIALOG_NOT_ACCEPTED = 8
     }
 
     fun getCurrentPlaybackPos(): Long {
@@ -151,6 +145,25 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             } else {
                 Toast.makeText(this, "Permissions required to scan for Flic buttons", Toast.LENGTH_SHORT).show()
             }
+        } else if (requestCode == STORAGE_PERMISSION_REQUEST_CODE &&
+            (grantResults.isEmpty() || grantResults[0] != PackageManager.PERMISSION_GRANTED)) {
+            Toast.makeText(
+                this,
+                "Storage permission is required to play restored SD-card tracks.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun ensureLegacyStoragePermission() {
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) !=
+            PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE),
+                STORAGE_PERMISSION_REQUEST_CODE
+            )
         }
     }
 
@@ -163,13 +176,19 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     }
 
     private fun performFlicScan() {
-        binding.txtStatus.text = "Scanning for Flic..."
+        binding.txtStatus.text = "Preparing Bluetooth for Flic pairing..."
         Log.d("Flic2", "Starting Flic scan...")
-        Flic2Manager.getInstance().startScan(object : Flic2ScanCallback {
+        val manager = Flic2Manager.getInstance()
+        val existingButtons = manager.buttons.toList()
+        existingButtons.forEach { it.disconnectOrAbortPendingConnection() }
+        FlicDiagnostics.record(this, "main pairing scan requested; paused ${existingButtons.size} existing button(s)")
+
+        Handler(Looper.getMainLooper()).postDelayed({
+        binding.txtStatus.text = "Scanning for Flic..."
+        manager.startScan(object : Flic2ScanCallback {
             override fun onDiscoveredAlreadyPairedButton(button: Flic2Button) {
                 Log.d("Flic2", "onDiscoveredAlreadyPairedButton: ${button.name}")
-                binding.txtStatus.text = "Found paired button: ${button.name}. Connecting..."
-                connectFlicButton(button)
+                binding.txtStatus.text = "Found paired button: ${button.name}; still looking for the new Flic..."
             }
 
             override fun onDiscovered(bdAddr: String) {
@@ -182,9 +201,22 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 binding.txtStatus.text = "Connected, pairing..."
             }
 
+            override fun onAskToAcceptPairRequest() {
+                binding.txtStatus.text = "Accept Pair & Connect in Android Bluetooth settings."
+                FlicDiagnostics.record(this@MainActivity, "main system pairing confirmation requested; opening Bluetooth settings")
+                Toast.makeText(this@MainActivity, "Tap Pair or Pair & Connect in Bluetooth settings", Toast.LENGTH_LONG).show()
+                try {
+                    startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
+                } catch (e: Exception) {
+                    Log.e("Flic2", "Could not open Bluetooth settings for pairing confirmation", e)
+                }
+            }
+
 
 
             override fun onComplete(result: Int, subCode: Int, button: Flic2Button?) {
+                existingButtons.forEach { it.connect() }
+                FlicDiagnostics.record(this@MainActivity, "main pairing scan complete result=$result subCode=$subCode; reconnecting ${existingButtons.size} button(s)")
                 Log.d("Flic2", "Scan complete: result=$result, subCode=$subCode, button=${button?.name}")
                 if (result == RESULT_SUCCESS) {
                     if (button != null) {
@@ -196,23 +228,17 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                     }
                 } else {
                     val errorMsg = when (result) {
-                        RESULT_TIMED_OUT -> "Scan timed out. Please try again."
-                        RESULT_CANCELED -> "Scan was canceled."
-                        RESULT_FAILED -> when (subCode) {
-                            FAILURE_ALREADY_CONNECTED_TO_ANOTHER_DEVICE -> "Button is already connected to another device."
-                            FAILURE_ALREADY_PAIRED_WITH_THIS_DEVICE -> "Button is already paired with this device."
-                            FAILURE_LOCATION_PERMISSION_MISSING -> "Location permission is missing. Please grant it in settings."
-                            FAILURE_BLUETOOTH_PERMISSION_MISSING -> "Bluetooth permission is missing. Please grant it in settings."
-                            FAILURE_BLUETOOTH_OFF -> "Bluetooth is turned off. Please turn it on and try again."
-                            FAILURE_NOT_FOUND -> "No Flic buttons were found nearby."
-                            FAILURE_GENERIC_ERROR -> "An unknown error occurred during the scan."
-                            FAILURE_APP_CREDENTIALS_NOT_MATCHING_DENIED_BY_APP,
-                            FAILURE_APP_CREDENTIALS_NOT_MATCHING_DENIED_BY_BUTTON -> "App credentials mismatch. Please try unpairing and repairing the button."
-                            FAILURE_GENUINE_CHECK_FAILED -> "This Flic button could not be verified as genuine."
-                            FAILURE_BUTTON_NOT_IN_PAIRABLE_MODE -> "Flic button is not in pairable mode. Hold it down for 7 seconds until it blinks."
-                            else -> "Scan failed with an unknown error (subCode: $subCode)."
-                        }
-                        else -> "An unknown error occurred (result: $result)."
+                        RESULT_FAILED_ALREADY_RUNNING -> "A Flic scan is already running. Please wait."
+                        RESULT_FAILED_BLUETOOTH_OFF -> "Bluetooth is turned off. Please turn it on and try again."
+                        RESULT_FAILED_SCAN_ERROR -> "Android could not start the Bluetooth scan. Wait 30 seconds and try once."
+                        RESULT_FAILED_NO_NEW_BUTTONS_FOUND -> "No new Flic found. Hold it for 7 seconds until it blinks."
+                        RESULT_FAILED_BUTTON_ALREADY_CONNECTED_TO_OTHER_DEVICE -> "This Flic is connected to another phone, tablet, or computer. Turn Bluetooth off on that device, then hold the Flic for 7 seconds and scan again."
+                        RESULT_FAILED_CONNECT_TIMED_OUT -> "The Flic was found, but connecting timed out. Put it closer and try again."
+                        RESULT_FAILED_VERIFY_TIMED_OUT -> "The Flic was found, but verification timed out. Try again."
+                        RESULT_SYSTEM_PAIRING_DIALOG_NOT_ACCEPTED -> "Pairing was not accepted. Scan again and accept Android's pairing dialog."
+                        io.flic.flic2libandroid.Flic2ButtonListener.FAILURE_BUTTON_NOT_IN_PAIRABLE_MODE ->
+                            "Flic found, but it is not in pairing mode. Hold it for 7 seconds until it flashes, release it, then scan immediately."
+                        else -> "Flic scan failed (code $result/$subCode)."
                     }
                     Log.e("Flic2", "Scan failed: $errorMsg")
                     binding.txtStatus.text = "Scan failed. See message."
@@ -220,6 +246,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 }
             }
         })
+        }, 1500L)
     }
 
     fun connectFlicButton(button: Flic2Button) {
@@ -257,6 +284,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     private var isViewingRoutines = false
     private var isSwitchArmed = false
     private var isUserInteracting = false
+    private var isPlaybackUiActive = false
     private var sessionTimeSeconds: Long = 0
     private var isSessionTimerRunning: Boolean = false
     // ---------------------
@@ -344,7 +372,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             }
             .setNeutralButton("Upgrade to Pro") { _, _ ->
                 prefs.edit().putBoolean("has_prompted_expiry", true).apply()
-                proVersionManager.launchPurchaseFlow(this)
+                showUpgradeOptionsDialog()
             }
             .setNegativeButton("Later", null)
             .show()
@@ -416,77 +444,74 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
     private val playbackStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == MusicService.ACTION_PLAYBACK_STATE_CHANGED) {
-                val newState = intent.getIntExtra(MusicService.EXTRA_PLAYBACK_STATE, PlaybackStateCompat.STATE_NONE)
-                val trackTitle = intent.getStringExtra("extra_track_title")?.uppercase() ?: ""
-                
-                if (::trackListAdapter.isInitialized && activeTab == binding.tabControls) {
-                    trackListAdapter.updatePlaybackState(newState)
-                }
-                
-                if (newState == PlaybackStateCompat.STATE_PLAYING) {
-                    binding.btnToggle.text = getString(R.string.pause)
-                    startSessionTimer()
-                    
-                    // Auto-switch to Camera tab if a video track starts
-                    if (trackTitle.contains("[CAMERA_ON]") || trackTitle.contains("START_CAMERA") || trackTitle.contains("VIDEO TRACK")) {
-                        if (activeTab != binding.tabMedia) {
-                            setActiveTab(binding.tabMedia)
-                        }
-                    }
-                } else {
-                    binding.btnToggle.text = getString(R.string.play)
-                    
-                    // Auto-switch back to Controls if a video track stops/pauses
-                    if (trackTitle.contains("[CAMERA_ON]") || trackTitle.contains("START_CAMERA") || trackTitle.contains("VIDEO TRACK")) {
-                        if (activeTab == binding.tabMedia && newState != PlaybackStateCompat.STATE_PLAYING) {
-                            setActiveTab(binding.tabControls)
-                        }
-                    }
-                }
+            if (!isPlaybackUiActive) return
 
-                if (newState == PlaybackStateCompat.STATE_STOPPED) {
-                    stopSessionTimer()
+            when (intent?.action) {
+                MusicService.ACTION_PLAYBACK_POSITION_CHANGED -> {
+                    applyPlaybackProgress(
+                        intent.getIntExtra(MusicService.EXTRA_TRACK_INDEX, currentTrackIndex),
+                        intent.getLongExtra(MusicService.EXTRA_PLAYBACK_POSITION, 0L)
+                    )
+                }
+                MusicService.ACTION_PLAYBACK_STATE_CHANGED -> {
+                    val newState = intent.getIntExtra(MusicService.EXTRA_PLAYBACK_STATE, PlaybackStateCompat.STATE_NONE)
+                    val trackTitle = intent.getStringExtra("extra_track_title")?.uppercase() ?: ""
+                    applyPlaybackProgress(
+                        intent.getIntExtra(MusicService.EXTRA_TRACK_INDEX, currentTrackIndex),
+                        intent.getLongExtra(MusicService.EXTRA_PLAYBACK_POSITION, 0L)
+                    )
+
+                    if (::trackListAdapter.isInitialized && activeTab == binding.tabControls) {
+                        trackListAdapter.updatePlaybackState(newState)
+                    }
+
+                    if (newState == PlaybackStateCompat.STATE_PLAYING) {
+                        binding.btnToggle.text = getString(R.string.pause)
+                        startSessionTimer()
+
+                        // Auto-switch to Camera tab if a video track starts
+                        if (trackTitle.contains("[CAMERA_ON]") || trackTitle.contains("START_CAMERA") || trackTitle.contains("VIDEO TRACK")) {
+                            if (activeTab != binding.tabMedia) {
+                                setActiveTab(binding.tabMedia)
+                            }
+                        }
+                    } else {
+                        binding.btnToggle.text = getString(R.string.play)
+
+                        // Auto-switch back to Controls if a video track stops/pauses
+                        if (trackTitle.contains("[CAMERA_ON]") || trackTitle.contains("START_CAMERA") || trackTitle.contains("VIDEO TRACK")) {
+                            if (activeTab == binding.tabMedia && newState != PlaybackStateCompat.STATE_PLAYING) {
+                                setActiveTab(binding.tabControls)
+                            }
+                        }
+                    }
+
+                    if (newState == PlaybackStateCompat.STATE_STOPPED) {
+                        stopSessionTimer()
+                    }
                 }
             }
         }
     }
 
+    private fun applyPlaybackProgress(trackIndex: Int, position: Long) {
+        if (activeLists.isEmpty()) return
+        val currentList = activeLists[0].tracks
+        if (trackIndex !in currentList.indices) return
 
-    private val updateUIRunnable = object : Runnable {
-        override fun run() {
-            if (activeTab == binding.tabControls && activeLists.isNotEmpty() && ::trackListAdapter.isInitialized) {
-                val currentList = activeLists[0].tracks
-                if (currentList.isNotEmpty()) {
-                    val serviceCurrentIndex: Int = prefs.getInt("current_track_index", 0)
-                    val newPosition: Long = prefs.getLong("current_playback_pos_ms", 0L)
-
-                    val currentState = prefs.getInt("current_playback_state", PlaybackStateCompat.STATE_PAUSED)
-
-                    if (serviceCurrentIndex != currentTrackIndex && serviceCurrentIndex >= 0 && serviceCurrentIndex < currentList.size) {
-                        currentTrackIndex = serviceCurrentIndex
-                        if (currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
-                            trackListAdapter.updateCurrentIndex(currentTrackIndex)
-                            val layoutManager = binding.trackListRecyclerView.layoutManager as LinearLayoutManager
-                            layoutManager.scrollToPositionWithOffset(currentTrackIndex, 0)
-                        }
-                    }
-
-                    if (::trackListAdapter.isInitialized) {
-                        trackListAdapter.updatePlaybackState(currentState)
-                    }
-                    if (currentState == PlaybackStateCompat.STATE_PLAYING) {
-                        binding.btnToggle.text = getString(R.string.pause)
-                    } else {
-                        binding.btnToggle.text = getString(R.string.play)
-                    }
-
-                    if (currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
-                        trackListAdapter.updatePlaybackPosition(newPosition)
-                    }
-                }
+        if (trackIndex != currentTrackIndex) {
+            currentTrackIndex = trackIndex
+            if (activeTab == binding.tabControls && ::trackListAdapter.isInitialized &&
+                currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
+                trackListAdapter.updateCurrentIndex(trackIndex)
+                (binding.trackListRecyclerView.layoutManager as? LinearLayoutManager)
+                    ?.scrollToPositionWithOffset(trackIndex, 0)
             }
-            handler.postDelayed(this, 300)
+        }
+
+        if (activeTab == binding.tabControls && ::trackListAdapter.isInitialized &&
+            currentActiveListIndex == 0 && !activeLists[0].isMinimized) {
+            trackListAdapter.updatePlaybackPosition(position)
         }
     }
 
@@ -604,6 +629,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        ensureLegacyStoragePermission()
 
         if (Build.VERSION.SDK_INT == 28) {
             binding.titleBadgeContainer.orientation = LinearLayout.VERTICAL
@@ -739,7 +765,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 } else {
                     val msg = if (isViewingRoutines) "Upgrade to Pro for unlimited routines." else getString(R.string.buy_pro_for_unlimited_playlists)
                     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-                    proVersionManager.launchPurchaseFlow(this)
+                    showUpgradeOptionsDialog()
                 }
             }
 
@@ -748,7 +774,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                     exportPlaylists()
                 } else {
                     Toast.makeText(this, "Upgrade to Pro to export playlists.", Toast.LENGTH_SHORT).show()
-                    proVersionManager.launchPurchaseFlow(this)
+                    showUpgradeOptionsDialog()
                 }
             }
 
@@ -757,12 +783,12 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                     importPlaylistsLauncher.launch(arrayOf("application/json"))
                 } else {
                     Toast.makeText(this, "Upgrade to Pro to import playlists.", Toast.LENGTH_SHORT).show()
-                    proVersionManager.launchPurchaseFlow(this)
+                    showUpgradeOptionsDialog()
                 }
             }
 
             binding.btnGoPro.setOnClickListener {
-                proVersionManager.launchPurchaseFlow(this)
+                showUpgradeOptionsDialog()
             }
 
             binding.btnPrivacyPolicy.setOnClickListener {
@@ -823,9 +849,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                     clearSelection()
                 } else if (activeTab == binding.tabPlaylists && viewingPlaylist != null) {
                     viewingPlaylist?.let { pl ->
-                        val tracksToQueue = pl.trackUris.mapNotNull { uri ->
-                            allSavedTracks.find { it.uri == uri }
-                        }
+                        val tracksToQueue = pl.resolveTracks(allSavedTracks) { savePlaylists(allPlaylists) }
                         if (tracksToQueue.isNotEmpty()) {
                             addTracksToSpecificActiveList(tracksToQueue, 0, if (currentActiveListIndex == 0) currentTrackIndex else -1)
                         } else {
@@ -876,7 +900,11 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             filter.addAction(ACTION_DISARM_SWITCH)
             ContextCompat.registerReceiver(this, switchReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
 
-            LocalBroadcastManager.getInstance(this).registerReceiver(playbackStateReceiver, IntentFilter(MusicService.ACTION_PLAYBACK_STATE_CHANGED))
+            val playbackFilter = IntentFilter().apply {
+                addAction(MusicService.ACTION_PLAYBACK_STATE_CHANGED)
+                addAction(MusicService.ACTION_PLAYBACK_POSITION_CHANGED)
+            }
+            LocalBroadcastManager.getInstance(this).registerReceiver(playbackStateReceiver, playbackFilter)
 
             proVersionManager = ProVersionManager(applicationContext, lifecycleScope)
             proVersionManager.startConnection()
@@ -967,11 +995,28 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     private fun mergePlaylists(importedPlaylists: List<Playlist>, importedTracks: List<Track>) {
         var newTracksAdded = 0
         var tracksUpdated = 0
+        val missingAudioFiles = mutableSetOf<String>()
+        val importedUriToLocalUri = mutableMapOf<Uri, Uri>()
+
+        // Tracks already added through MaestroTap have already been granted by
+        // the document picker. Some older document providers return null from a
+        // metadata query even though MediaPlayer can open the URI, so do not
+        // reject a saved local track using that unreliable probe. Index once to
+        // avoid the previous O(imported * local) provider-query loop.
+        val localTracksByUri = allSavedTracks.associateBy { it.uri }.toMutableMap()
+        val localTracksByFileName = allSavedTracks.mapNotNull { track ->
+            getUriFileName(track.uri)?.let { fileName -> fileName to track }
+        }.toMap().toMutableMap()
         
         importedTracks.forEach { importedTrack ->
-            val existingIdx = allSavedTracks.indexOfFirst { it.uri == importedTrack.uri }
-            if (existingIdx != -1) {
-                val existingTrack = allSavedTracks[existingIdx]
+            // A content:// URI belongs to the Android installation that granted it.
+            // On another phone the same URI is normally unreadable, so prefer an
+            // already-added, readable local track with the same URI or filename.
+            val importedFileName = getUriFileName(importedTrack.uri)
+            val existingTrack = localTracksByUri[importedTrack.uri]
+                ?: importedFileName?.let { localTracksByFileName[it] }
+            if (existingTrack != null) {
+                importedUriToLocalUri[importedTrack.uri] = existingTrack.uri
                 existingTrack.startMs = importedTrack.startMs
                 existingTrack.endMs = importedTrack.endMs
                 existingTrack.isLooping = importedTrack.isLooping
@@ -981,9 +1026,24 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 existingTrack.pairedSfxUri = importedTrack.pairedSfxUri
                 existingTrack.pairedSfxName = importedTrack.pairedSfxName
                 tracksUpdated++
-            } else {
+            } else if (importedTrack.uri.scheme == "maestrotap" || canReadUri(importedTrack.uri)) {
+                importedUriToLocalUri[importedTrack.uri] = importedTrack.uri
                 allSavedTracks.add(importedTrack)
+                localTracksByUri[importedTrack.uri] = importedTrack
+                importedFileName?.let { localTracksByFileName.putIfAbsent(it, importedTrack) }
                 newTracksAdded++
+            } else {
+                // Keep its URI in the playlist as a placeholder. Once the user
+                // adds the copied audio file, resolveTracks() heals it by filename.
+                missingAudioFiles.add(importedFileName ?: importedTrack.uri.toString())
+            }
+        }
+
+        importedPlaylists.forEach { playlist ->
+            for (index in playlist.trackUris.indices) {
+                importedUriToLocalUri[playlist.trackUris[index]]?.let { localUri ->
+                    playlist.trackUris[index] = localUri
+                }
             }
         }
         
@@ -1020,7 +1080,12 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             binding.txtHeader.text = getString(R.string.playlists_count, allPlaylists.size)
         }
 
-        Toast.makeText(this, "Import complete: $newPlaylists new playlists, $mergedPlaylists merged. Settings updated for $tracksUpdated tracks.", Toast.LENGTH_LONG).show()
+        val message = if (missingAudioFiles.isNotEmpty()) {
+            "Playlists imported. ${missingAudioFiles.size} unique audio file(s) could not be matched. Copy them here, then add them in MaestroTap; playlists will relink by filename."
+        } else {
+            "Import complete: $newPlaylists new playlists, $mergedPlaylists merged. Settings updated for $tracksUpdated tracks."
+        }
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
 
@@ -1048,10 +1113,17 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     }
 
 
-    override fun onResume() { super.onResume(); handler.post(updateUIRunnable) }
+    override fun onResume() {
+        super.onResume()
+        isPlaybackUiActive = true
+        if (::proVersionManager.isInitialized) {
+            proVersionManager.checkProStatus()
+        }
+        startMusicService(MusicService.ACTION_REQUEST_PLAYBACK_STATE)
+    }
     override fun onPause() {
+        isPlaybackUiActive = false
         super.onPause()
-        handler.removeCallbacks(updateUIRunnable)
         saveTracks(allSavedTracks)
         savePlaylists(allPlaylists)
         saveActiveListsState(activeLists, currentActiveListIndex)
@@ -1064,8 +1136,6 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             stopSessionTimer()
             sessionTimerHandler.removeCallbacksAndMessages(null)
             handler.removeCallbacksAndMessages(null)
-            // Safety: null out runnables to ensure they don't hold activity references
-            handler.removeCallbacks(updateUIRunnable)
             
             unregisterReceiver(switchReceiver)
             LocalBroadcastManager.getInstance(this).unregisterReceiver(playbackStateReceiver)
@@ -1203,11 +1273,18 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             }
         }
         override fun getItemCount() = uris.size
-        fun moveItem(from: Int, to: Int) {
+        fun moveItem(from: Int, to: Int): Boolean {
+            // RecyclerView can briefly report an old adapter position while an
+            // item animation/removal is completing. Never let a drag gesture
+            // crash the playback process because one of those positions is stale.
+            val safeCount = minOf(uris.size, names.size, volumes.size)
+            if (from !in 0 until safeCount || to !in 0 until safeCount) return false
+            if (from == to) return true
             val u = uris.removeAt(from); uris.add(to, u)
             val n = names.removeAt(from); names.add(to, n)
             val v = volumes.removeAt(from); volumes.add(to, v)
             notifyItemMoved(from, to); onUpdated()
+            return true
         }
     }
 
@@ -1273,8 +1350,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             androidx.recyclerview.widget.ItemTouchHelper.UP or androidx.recyclerview.widget.ItemTouchHelper.DOWN, 0
         ) {
             override fun onMove(rv: RecyclerView, vh: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder): Boolean {
-                sfxAdapter.moveItem(vh.bindingAdapterPosition, target.bindingAdapterPosition)
-                return true
+                return sfxAdapter.moveItem(vh.bindingAdapterPosition, target.bindingAdapterPosition)
             }
             override fun onSwiped(vh: RecyclerView.ViewHolder, dir: Int) {}
         })
@@ -1770,9 +1846,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     override fun onLoadPlaylistClicked(playlist: Playlist) {
         resetSessionTimer()
         Log.d("MainActivity", "Load playlist: ${playlist.name}")
-        val tracksToPlay = playlist.trackUris.mapNotNull { uri ->
-            allSavedTracks.firstOrNull { it.uri == uri }
-        }.toMutableList()
+        val tracksToPlay = playlist.resolveTracks(allSavedTracks) { savePlaylists(allPlaylists) }.toMutableList()
 
         if (tracksToPlay.isEmpty()) {
             Toast.makeText(this, getString(R.string.playlist_empty_or_missing_tracks, playlist.name), Toast.LENGTH_SHORT).show()
@@ -1834,7 +1908,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     override fun onDuplicatePlaylistClicked(playlist: Playlist, position: Int) {
         if (!isProUser) {
             Toast.makeText(this, getString(R.string.buy_pro_for_unlimited_playlists), Toast.LENGTH_SHORT).show()
-            proVersionManager.launchPurchaseFlow(this)
+            showUpgradeOptionsDialog()
             return
         }
 
@@ -2450,9 +2524,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     }
 
     private fun showSpecificPlaylistView(playlist: Playlist) {
-        val tracksInPlaylist = playlist.trackUris.mapNotNull { uri ->
-            allSavedTracks.firstOrNull { it.uri == uri }
-        }.toMutableList()
+        val tracksInPlaylist = playlist.resolveTracks(allSavedTracks) { savePlaylists(allPlaylists) }.toMutableList()
         
         if (!::trackListAdapter.isInitialized || binding.trackListRecyclerView.adapter != trackListAdapter || trackListAdapter.mode != AdapterMode.PLAYLIST_VIEW || trackListAdapter.associatedPlaylist?.id != playlist.id) {
             trackListAdapter = TrackListAdapter(tracksInPlaylist, -1, this, AdapterMode.PLAYLIST_VIEW, playlist).apply {
@@ -2539,6 +2611,17 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         allPlaylists = loadPlaylists().toMutableList()
         val loaded: List<Track> = loadTracks()
         allSavedTracks = loaded.toMutableList()
+
+        var didHealPlaylists = false
+        allPlaylists.forEach { playlist ->
+            playlist.resolveTracks(allSavedTracks) {
+                didHealPlaylists = true
+            }
+        }
+        if (didHealPlaylists) {
+            Log.d("MainActivity", "Auto-healed playlist track URIs, resaving...")
+            savePlaylists(allPlaylists)
+        }
 
         var didUpdateDurations = false
         val retriever = MediaMetadataRetriever()
@@ -2715,10 +2798,42 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 activateTrialDirectly()
             }
             .setNeutralButton("Purchase Pro") { _, _ ->
+                showUpgradeOptionsDialog()
+            }
+            .setNegativeButton("Redeem Code") { _, _ ->
+                redirectToPlayStoreRedeem()
+            }
+            .show()
+    }
+
+    private fun showUpgradeOptionsDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("Get MaestroTap Pro")
+            .setMessage("MaestroTap Pro unlocks unlimited playlists, routines, import/export, and advanced media/streaming features.")
+            .setPositiveButton("Purchase Pro") { _, _ ->
                 proVersionManager.launchPurchaseFlow(this)
+            }
+            .setNeutralButton("Redeem Code") { _, _ ->
+                redirectToPlayStoreRedeem()
             }
             .setNegativeButton(getString(R.string.cancel), null)
             .show()
+    }
+
+    private fun redirectToPlayStoreRedeem() {
+        val redeemUrl = "https://play.google.com/redeem"
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(redeemUrl)).apply {
+            setPackage("com.android.vending")
+        }
+        try {
+            startActivity(intent)
+        } catch (e: android.content.ActivityNotFoundException) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(redeemUrl)))
+            } catch (e2: Exception) {
+                Toast.makeText(this, "Could not open Play Store. Please go to Google Play Store -> Redeem.", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     fun activateTrialDirectly() {
@@ -2776,18 +2891,18 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                     // If "INVALID", fall through to check permanent codes
                 }
 
-                // 2. Check Permanent Codes
-                if (enteredCode == "MAESTRO_PRO_2025") {
+                // Developer-only overrides must never ship as release authorization.
+                if (BuildConfig.DEBUG && enteredCode == "MAESTRO_PRO_2025") {
                     prefs.edit().putBoolean("is_pro_promo", true).apply()
                     proVersionManager.forceFreeMode = false 
                     proVersionManager.checkProStatus()
                     Toast.makeText(this, getString(R.string.pro_version_unlocked), Toast.LENGTH_SHORT).show()
-                } else if (enteredCode == "FREE") {
+                } else if (BuildConfig.DEBUG && enteredCode == "FREE") {
                     prefs.edit().putBoolean("is_pro_promo", false).apply()
                     proVersionManager.forceFreeMode = true // Enable developer override
                     proVersionManager.checkProStatus()
                     Toast.makeText(this, "Free version enabled for testing.", Toast.LENGTH_SHORT).show()
-                } else if (enteredCode == "STAGE_2026") {
+                } else if (BuildConfig.DEBUG && enteredCode == "STAGE_2026") {
                     prefs.edit().putBoolean("runtime_media_enabled", true).apply()
                     binding.tabMedia.visibility = View.VISIBLE
                     setupCameraComposeView()
@@ -2796,7 +2911,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                         action = "com.maestrotap.app.action.REINIT_MEDIA"
                     })
                     Toast.makeText(this, "Media Features: FULLY ENABLED.", Toast.LENGTH_SHORT).show()
-                } else if (enteredCode == "STOPSTAGE") {
+                } else if (BuildConfig.DEBUG && enteredCode == "STOPSTAGE") {
                     prefs.edit().putBoolean("runtime_media_enabled", false).apply()
                     binding.tabMedia.visibility = View.GONE
                     if (activeTab == binding.tabMedia) {
@@ -2824,7 +2939,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                     onAddCueTrack = { type, targetId, action ->
                         if (!isProUser) {
                             Toast.makeText(this@MainActivity, getString(R.string.buy_pro_for_media_features), Toast.LENGTH_SHORT).show()
-                            proVersionManager.launchPurchaseFlow(this@MainActivity)
+                            showUpgradeOptionsDialog()
                             return@IntegratedCameraUI
                         }
                         
@@ -3136,9 +3251,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     }
 
     private fun linkPlaylist(playlist: Playlist) {
-        val tracksToLink = playlist.trackUris.mapNotNull { uri ->
-            allSavedTracks.firstOrNull { it.uri == uri }
-        }.toMutableList()
+        val tracksToLink = playlist.resolveTracks(allSavedTracks) { savePlaylists(allPlaylists) }.toMutableList()
 
         if (tracksToLink.isEmpty()) {
             Toast.makeText(this, getString(R.string.playlist_is_empty_or_missing_tracks, playlist.name), Toast.LENGTH_SHORT).show()
@@ -3321,7 +3434,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     private fun promptForNewPlaylistName(tracks: List<Track>, defaultName: String) {
         if (!isProUser && allPlaylists.isNotEmpty()) {
             Toast.makeText(this, getString(R.string.buy_pro_for_unlimited_playlists), Toast.LENGTH_SHORT).show()
-            proVersionManager.launchPurchaseFlow(this)
+            showUpgradeOptionsDialog()
             return
         }
 

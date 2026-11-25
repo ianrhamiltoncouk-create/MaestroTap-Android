@@ -13,12 +13,14 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.SoundPool
+import android.net.wifi.WifiManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.OpenableColumns
+import android.provider.DocumentsContract
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
@@ -41,6 +43,8 @@ import com.maestrotap.app.camera.StreamingClient
 import com.maestrotap.app.camera.StreamingManager
 import com.maestrotap.app.camera.CameraStateStore
 import java.util.concurrent.Executors
+import java.io.File
+import java.io.FileInputStream
 import android.view.OrientationEventListener
 import android.view.Surface
 
@@ -91,7 +95,11 @@ class MusicService : LifecycleService() {
         const val EXTRA_PAIRED_SFX_VOLUMES = "EXTRA_PAIRED_SFX_VOLUMES"
 
         const val ACTION_PLAYBACK_STATE_CHANGED = "com.maestrotap.app.action.PLAYBACK_STATE_CHANGED"
+        const val ACTION_PLAYBACK_POSITION_CHANGED = "com.maestrotap.app.action.PLAYBACK_POSITION_CHANGED"
+        const val ACTION_REQUEST_PLAYBACK_STATE = "com.maestrotap.app.action.REQUEST_PLAYBACK_STATE"
         const val EXTRA_PLAYBACK_STATE = "extra_playback_state"
+        const val EXTRA_PLAYBACK_POSITION = "extra_playback_position"
+        const val EXTRA_TRACK_INDEX = "extra_track_index"
 
         private const val NOTIF_CHANNEL_ID = "maestrotap_playback"
         private const val NOTIF_ID = 1001
@@ -222,15 +230,22 @@ class MusicService : LifecycleService() {
             synchronized(this@MusicService) {
                 if (streamState != StreamState.IDLE) return@launch
                 streamState = StreamState.CONNECTING
+                CameraStateStore.isStreamConnecting = true
             }
             if (cameraProvider == null) {
                 setupCameraProvider()
-                handler.postDelayed({ startStreamInBackground(host) }, 500)
+                // Let the scheduled attempt pass the state gate. Leaving the
+                // service in CONNECTING here made the first cue stall forever.
+                synchronized(this@MusicService) { streamState = StreamState.IDLE }
+                CameraStateStore.isStreamConnecting = false
+                handler.postDelayed({ startStreamInBackground(host) }, 500L)
                 return@launch
             }
-            val client = StreamingClient()
+            val client = StreamingClient(applicationContext)
             try {
-                client.connect(host, 8888)
+                val token = com.maestrotap.app.camera.CameraStateStore.sessionToken
+                    ?: throw SecurityException("Receiver has not been paired by QR code")
+                client.connect(host, 8888, token)
                 val manager = StreamingManager(this@MusicService, client)
                 manager.manualRotation = CameraStateStore.manualRotation
                 synchronized(this@MusicService) {
@@ -242,26 +257,33 @@ class MusicService : LifecycleService() {
                     cameraProvider?.bindToLifecycle(this@MusicService, cameraSelector, imageAnalysis)
                     manager.startRecording()
                     streamState = StreamState.STREAMING
+                    CameraStateStore.isStreamConnecting = false
+                    CameraStateStore.isStreaming = true
                 }
                 updateForegroundType(true)
             } catch (e: Exception) {
                 client.disconnect()
                 synchronized(this@MusicService) { streamState = StreamState.IDLE }
+                CameraStateStore.isStreamConnecting = false
+                CameraStateStore.isStreaming = false
+                Log.e(TAG, "Automated camera stream failed", e)
             }
         }
     }
 
-    private fun stopStreamInBackground(): Job {
-        return lifecycleScope.launch {
-            synchronized(this@MusicService) {
-                if (streamState == StreamState.IDLE || streamState == StreamState.STOPPING) return@launch
-                streamState = StreamState.STOPPING
-            }
-            streamingManager?.stopRecording()
-            imageAnalysis.clearAnalyzer()
-            try { cameraProvider?.unbindAll(); cameraProvider = null } catch (_: Exception) {}
-            streamingManager = null
-            synchronized(this@MusicService) { streamState = StreamState.IDLE }
+    private fun stopStream(updateForeground: Boolean = true) {
+        synchronized(this) {
+            if (streamState == StreamState.IDLE || streamState == StreamState.STOPPING) return
+            streamState = StreamState.STOPPING
+        }
+        streamingManager?.stopRecording()
+        imageAnalysis.clearAnalyzer()
+        try { cameraProvider?.unbindAll(); cameraProvider = null } catch (_: Exception) {}
+        streamingManager = null
+        synchronized(this) { streamState = StreamState.IDLE }
+        CameraStateStore.isStreamConnecting = false
+        CameraStateStore.isStreaming = false
+        if (updateForeground) {
             updateForegroundType(false)
         }
     }
@@ -287,17 +309,33 @@ class MusicService : LifecycleService() {
         } catch (e: Exception) { Log.e(TAG, "Error refreshing cache", e) }
     }
 
+    private var lastPlaybackPositionSaveMs = 0L
+
     private val positionUpdater = object : Runnable {
         override fun run() {
             player?.let {
                 if (it.isPlaying) {
                     try {
                         val currentPosition = it.currentPosition.toLong()
-                        getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).edit().putLong("current_playback_pos_ms", currentPosition).apply()
-                        updatePlaybackState(PlaybackStateCompat.STATE_PLAYING)
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        // MediaSession extrapolates position from this timestamp and
+                        // playback speed, so there is no need to recreate the service
+                        // notification and write preferences twice every second.
+                        session.setPlaybackState(
+                            PlaybackStateCompat.Builder()
+                                .setActions(playbackActions())
+                                .setState(PlaybackStateCompat.STATE_PLAYING, currentPosition, 1.0f)
+                                .build()
+                        )
+                        broadcastPlaybackPosition(currentPosition)
+                        if (now - lastPlaybackPositionSaveMs >= 5_000L) {
+                            getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+                                .edit().putLong("current_playback_pos_ms", currentPosition).apply()
+                            lastPlaybackPositionSaveMs = now
+                        }
                     } catch (_: Exception) {}
                 }
-                positionUpdateHandler.postDelayed(this, 500)
+                positionUpdateHandler.postDelayed(this, 1_000)
             }
         }
     }
@@ -340,7 +378,12 @@ class MusicService : LifecycleService() {
         contentResolver.registerContentObserver(android.provider.Settings.System.CONTENT_URI, true, volumeObserver)
         
         refreshCache(); loadDuckingSettings()
-        registerReceiver(duckingReceiver, android.content.IntentFilter(ACTION_UPDATE_DUCKING_VOL), RECEIVER_EXPORTED)
+        androidx.core.content.ContextCompat.registerReceiver(
+            this,
+            duckingReceiver,
+            android.content.IntentFilter(ACTION_UPDATE_DUCKING_VOL),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         setupMediaSession(); createNotificationChannelIfNeeded()
         updateForegroundType(false); updatePlaybackState(PlaybackStateCompat.STATE_NONE)
         setupCameraProvider(); setupOrientationListener(); startNetworkCommandListener()
@@ -424,31 +467,57 @@ class MusicService : LifecycleService() {
 
 
     private var networkListenerSocket: java.net.DatagramSocket? = null
+    private var commandMulticastLock: WifiManager.MulticastLock? = null
     private fun startNetworkCommandListener(): Job {
         return lifecycleScope.launch(Dispatchers.IO) {
             try {
-                networkListenerSocket = java.net.DatagramSocket(9999)
+                val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                commandMulticastLock = wifiManager.createMulticastLock("maestrotap-command-listener").apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+                networkListenerSocket = java.net.DatagramSocket(null).apply {
+                    reuseAddress = true
+                    bind(java.net.InetSocketAddress(9999))
+                }
                 val buffer = ByteArray(1024)
                 val packet = java.net.DatagramPacket(buffer, buffer.size)
                 while (isActive) {
                     networkListenerSocket?.receive(packet)
-                    val fullMessage = String(packet.data, 0, packet.length).trim()
+                    val envelope = String(packet.data, 0, packet.length).trim()
+                    val token = com.maestrotap.app.camera.CameraStateStore.sessionToken ?: continue
+                    val fullMessage = com.maestrotap.app.camera.StagecastSecurity.verify(token, envelope) ?: continue
                     val parts = fullMessage.split("::")
                     val command = parts[0]
                     val senderId = if (parts.size > 1) parts[1] else null
-                    if (senderId != null && senderId == getAndroidId()) continue
+                    if (senderId != null && senderId == getSenderId()) continue
                     com.maestrotap.app.camera.CameraStateStore.sendCommand(command)
                     val myCamId = com.maestrotap.app.camera.CameraStateStore.cameraId
                     val targetIdSuffix = if (myCamId > 0) "_$myCamId" else ""
                     if (command == "START_CAMERA$targetIdSuffix" || command == "START_CAMERA") {
-                        if (streamState != StreamState.IDLE) continue
                         val host = com.maestrotap.app.camera.CameraStateStore.scannedHost
-                        if (host != null) handler.post { startStreamInBackground(host) }
+                        if (host != null) {
+                            // Give the active camera screen first refusal. It already owns
+                            // CameraX and can start without rebinding the camera. The service
+                            // is only the fallback when no foreground camera UI responds.
+                            handler.postDelayed({
+                                if (streamState == StreamState.IDLE &&
+                                    !CameraStateStore.isStreaming &&
+                                    !CameraStateStore.isStreamConnecting) {
+                                    startStreamInBackground(host)
+                                }
+                            }, 750L)
+                        }
                     } else if (command == "STOP_CAMERA$targetIdSuffix" || command == "STOP_CAMERA") {
-                        handler.post { stopStreamInBackground() }
+                        handler.post { stopStream(updateForeground = true) }
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                if (isActive) Log.e(TAG, "Camera command listener stopped", e)
+            } finally {
+                try { commandMulticastLock?.release() } catch (_: Exception) {}
+                commandMulticastLock = null
+            }
         }
     }
 
@@ -585,6 +654,10 @@ class MusicService : LifecycleService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         updateForegroundType(streamState == StreamState.STREAMING)
         super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
@@ -595,6 +668,9 @@ class MusicService : LifecycleService() {
                 isGlobalRunThroughEnabled = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).getBoolean("is_global_run_through", false)
                 syncMasterVolumeToReceiver()
             }
+            ACTION_REQUEST_PLAYBACK_STATE -> broadcastPlaybackState(
+                session.controller.playbackState?.state ?: PlaybackStateCompat.STATE_NONE
+            )
             ACTION_ARM_SWITCH -> {
                 isSwitchArmed = true
                 updateSwitchArmedStateInPrefs(true)
@@ -843,14 +919,13 @@ class MusicService : LifecycleService() {
                 fireSfx(uri, vol)
             }
             ACTION_START_CAMERA_STREAM -> intent.getStringExtra("extra_host")?.let { startStreamInBackground(it) }
-            ACTION_STOP_CAMERA_STREAM -> stopStreamInBackground()
+            ACTION_STOP_CAMERA_STREAM -> stopStream(updateForeground = true)
             ACTION_UPDATE_CAMERA_SETTINGS -> streamingManager?.let { it.manualRotation = CameraStateStore.manualRotation }
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
-        super.onDestroy()
         contentResolver.unregisterContentObserver(volumeObserver)
         orientationEventListener?.disable()
         unregisterReceiver(duckingReceiver)
@@ -859,9 +934,10 @@ class MusicService : LifecycleService() {
         releasePlayer()
         session.isActive = false
         session.release()
-        stopStreamInBackground()
+        stopStream(updateForeground = false)
         cameraExecutor.shutdown()
         try { networkListenerSocket?.close() } catch (_: Exception) {}
+        super.onDestroy()
     }
 
     private fun resetVolumeState(resetPlayerVolume: Boolean = true) {
@@ -1151,19 +1227,47 @@ class MusicService : LifecycleService() {
         }
     }
 
-    private fun getAndroidId(): String = android.provider.Settings.Secure.getString(applicationContext.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
+    private fun getSenderId(): String {
+        val prefs = getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+        prefs.getString("stagecast_sender_id", null)?.let { return it }
+        return java.util.UUID.randomUUID().toString().also {
+            prefs.edit().putString("stagecast_sender_id", it).apply()
+        }
+    }
+
+    private fun commandBroadcastAddresses(): Set<java.net.InetAddress> {
+        val addresses = linkedSetOf<java.net.InetAddress>()
+        try { addresses.add(java.net.InetAddress.getByName("255.255.255.255")) } catch (_: Exception) {}
+        try {
+            val interfaces = java.net.NetworkInterface.getNetworkInterfaces()
+            while (interfaces.hasMoreElements()) {
+                val networkInterface = interfaces.nextElement()
+                if (!networkInterface.isUp || networkInterface.isLoopback) continue
+                networkInterface.interfaceAddresses.forEach { address ->
+                    address.broadcast?.let { addresses.add(it) }
+                }
+            }
+        } catch (_: Exception) {}
+        return addresses
+    }
 
     private fun sendCameraCommand(command: String, targetId: Int = 0) {
-        lifecycleScope.launch(Dispatchers.IO) {
+        CoroutineScope(Dispatchers.IO).launch {
             val finalCommand = if (targetId > 0) "${command}_$targetId" else command
-            val message = "$finalCommand::${getAndroidId()}"
+            val token = com.maestrotap.app.camera.CameraStateStore.sessionToken ?: return@launch
+            val message = com.maestrotap.app.camera.StagecastSecurity.sign(token, "$finalCommand::${getSenderId()}")
             com.maestrotap.app.camera.CameraStateStore.sendCommand(finalCommand)
             var socket: java.net.DatagramSocket? = null
             try {
                 socket = java.net.DatagramSocket()
                 socket.broadcast = true
                 val data = message.toByteArray()
-                socket.send(java.net.DatagramPacket(data, data.size, java.net.InetAddress.getByName("255.255.255.255"), 9999))
+                // Some routers drop the limited broadcast address while accepting
+                // the Wi-Fi interface's directed broadcast (for example
+                // 192.168.1.255), so send to both.
+                commandBroadcastAddresses().forEach { address ->
+                    socket.send(java.net.DatagramPacket(data, data.size, address, 9999))
+                }
                 val host = com.maestrotap.app.camera.CameraStateStore.scannedHost
                 if (host != null && host != "127.0.0.1") {
                     try {
@@ -1349,7 +1453,7 @@ class MusicService : LifecycleService() {
         sendCameraCommand("STOP_CAMERA", 0)
         
         if (stopCamera) {
-            stopStreamInBackground()
+            stopStream(updateForeground = false)
             lastCameraTargetId = -1
         }
         try { player?.let { if (it.isPlaying || isPrepared) it.stop() } } catch (_: Exception) {}
@@ -1668,21 +1772,53 @@ class MusicService : LifecycleService() {
     }
 
 
+    private fun currentPlaybackPosition(): Long =
+        try { player?.currentPosition?.toLong() ?: 0L } catch (_: Exception) { 0L }
+
+    private fun broadcastPlaybackState(state: Int, position: Long = currentPlaybackPosition()) {
+        localBroadcastManager.sendBroadcast(
+            Intent(ACTION_PLAYBACK_STATE_CHANGED)
+                .putExtra(EXTRA_PLAYBACK_STATE, state)
+                .putExtra(EXTRA_PLAYBACK_POSITION, position)
+                .putExtra(EXTRA_TRACK_INDEX, currentIndex)
+                .putExtra("extra_track_title", currentTrackTitle)
+                .putExtra("extra_track_id", lastLoadedTrackId)
+        )
+    }
+
+    private fun broadcastPlaybackPosition(position: Long) {
+        localBroadcastManager.sendBroadcast(
+            Intent(ACTION_PLAYBACK_POSITION_CHANGED)
+                .putExtra(EXTRA_PLAYBACK_POSITION, position)
+                .putExtra(EXTRA_TRACK_INDEX, currentIndex)
+        )
+    }
+
     private fun updatePlaybackState(state: Int) {
-        val actions = PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_STOP or PlaybackStateCompat.ACTION_SKIP_TO_NEXT or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SEEK_TO
-        session.setPlaybackState(PlaybackStateCompat.Builder().setActions(actions).setState(state, player?.currentPosition?.toLong() ?: 0L, 1.0f).build())
-        localBroadcastManager.sendBroadcast(Intent(ACTION_PLAYBACK_STATE_CHANGED).putExtra(EXTRA_PLAYBACK_STATE, state).putExtra("extra_track_title", currentTrackTitle).putExtra("extra_track_id", lastLoadedTrackId))
+        val position = currentPlaybackPosition()
+        session.setPlaybackState(PlaybackStateCompat.Builder().setActions(playbackActions()).setState(state, position, 1.0f).build())
+        broadcastPlaybackState(state, position)
         getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE).edit().putInt("current_playback_state", state).apply()
         if (state != PlaybackStateCompat.STATE_STOPPED && state != PlaybackStateCompat.STATE_NONE) {
+            session.isActive = true
             updateForegroundType(streamState == StreamState.STREAMING)
         } else {
+            session.isActive = false
             stopForeground(STOP_FOREGROUND_REMOVE)
         }
     }
 
+    private fun playbackActions(): Long =
+        PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or
+            PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_STOP or
+            PlaybackStateCompat.ACTION_SKIP_TO_NEXT or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
+            PlaybackStateCompat.ACTION_SEEK_TO
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         stopInternal()
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(NOTIF_ID)
         stopSelf()
     }
 
@@ -1731,7 +1867,34 @@ class MusicService : LifecycleService() {
     }
 
     private fun MediaPlayer.setDataSourceSafe(context: Context, uri: Uri) {
-        if (Build.VERSION.SDK_INT >= 29 && (uri.scheme == "content" || uri.scheme == "file")) {
+        if (uri.scheme == "content" || uri.scheme == "file") {
+            // Huawei's Android 9 document provider can return a descriptor for a
+            // persisted document and later make that descriptor unusable. This
+            // app has READ_EXTERNAL_STORAGE on Android 9, so prefer the verified
+            // physical path for external-storage document URIs.
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+                uri.authority == "com.android.externalstorage.documents") {
+                val documentId = try { DocumentsContract.getDocumentId(uri) } catch (_: Exception) { null }
+                val parts = documentId?.split(':', limit = 2)
+                if (parts != null && parts.size == 2) {
+                    val root = File(if (parts[0].equals("primary", ignoreCase = true)) {
+                        "/storage/emulated/0"
+                    } else {
+                        "/storage/${parts[0]}"
+                    }).canonicalFile
+                    val file = File(root, parts[1]).canonicalFile
+                    if (file.path.startsWith(root.path + File.separator)) {
+                        try {
+                            FileInputStream(file).use { input -> this.setDataSource(input.fd) }
+                            Log.i(TAG, "Using Android 9 external-storage source for ${file.absolutePath}")
+                            return
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Direct SD source failed for ${file.absolutePath}; trying provider", e)
+                        }
+                    }
+                }
+            }
+
             val pfd = try {
                 context.contentResolver.openFileDescriptor(uri, "r")
             } catch (e: Exception) {
@@ -1744,6 +1907,7 @@ class MusicService : LifecycleService() {
                 }
                 return
             }
+
         }
         this.setDataSource(context, uri)
     }

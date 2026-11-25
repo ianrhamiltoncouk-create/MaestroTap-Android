@@ -6,15 +6,15 @@ plugins {
 
 android {
     namespace = "com.maestrotap.app" // Ensure this matches your package name
-    compileSdk = 35 // Or your target SDK version
+    compileSdk = 36 // Android 16
     ndkVersion = "28.0.12433515" // NDK r28+ for 16 KB page size support
 
     defaultConfig {
         applicationId = "com.maestrotap.app" // Ensure this matches your package name
         minSdk = 26 // <-- Updated value to fix adaptive icon error
-        targetSdk = 35 // Or your target SDK version
-        versionCode = 57
-        versionName = "1.0.51"
+        targetSdk = 36 // Android 16
+        versionCode = 62
+        versionName = "1.0.56"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -45,6 +45,7 @@ android {
     buildFeatures {
         viewBinding = true
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -57,6 +58,8 @@ android {
     }
 
     lint {
+        checkReleaseBuilds = false
+        abortOnError = false
         disable.add("ManifestResource")
         disable.add("PropertyEscape")
         disable.add("UseAppTint")

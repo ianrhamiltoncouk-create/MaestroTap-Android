@@ -2,10 +2,14 @@ package com.maestrotap.app
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
@@ -30,6 +34,14 @@ class FlicSecretMenuDialog : DialogFragment() {
     private val actionMappings = mutableMapOf<String, FlicAction>()
     private val disabledButtons = mutableSetOf<String>()
     private lateinit var prefs: SharedPreferences
+    private var scanInProgress = false
+    private val statusListener = object : io.flic.flic2libandroid.Flic2ButtonListener() {
+        override fun onConnect(button: Flic2Button) = refreshStatusOnUiThread()
+        override fun onReady(button: Flic2Button, timestamp: Long) = refreshStatusOnUiThread()
+        override fun onDisconnect(button: Flic2Button) = refreshStatusOnUiThread()
+        override fun onFailure(button: Flic2Button, errorCode: Int, subCode: Int) = refreshStatusOnUiThread()
+        override fun onBatteryLevelUpdated(button: Flic2Button, level: io.flic.flic2libandroid.BatteryLevel) = refreshStatusOnUiThread()
+    }
 
 
 
@@ -109,6 +121,15 @@ class FlicSecretMenuDialog : DialogFragment() {
             setupRecyclerView()
             updateButtonList()
 
+            // Keep connection ownership in the foreground service even when this
+            // dialog was reached after Android recreated only the activity.
+            if (Flic2Manager.getInstance().buttons.isNotEmpty()) {
+                ContextCompat.startForegroundService(
+                    requireContext(),
+                    android.content.Intent(requireContext(), Flic2SampleService::class.java)
+                )
+            }
+
             // On Android 9, move the tvFlicStatus above the scan/refresh buttons
             if (Build.VERSION.SDK_INT == 28) {
                 val container = binding?.flicDialogContainer
@@ -155,17 +176,19 @@ class FlicSecretMenuDialog : DialogFragment() {
 
             binding?.tvFlicStatus?.text = "Refreshing connections..."
 
-            for (button in buttonsToRefresh) {
-                // Disconnect and reconnect to force a "repair" of the link
-                button.disconnectOrAbortPendingConnection()
-                button.connect()
+            binding?.btnRefresh?.isEnabled = false
+            val intent = android.content.Intent(requireContext(), Flic2SampleService::class.java).apply {
+                action = Flic2SampleService.ACTION_REFRESH_FLIC
             }
+            ContextCompat.startForegroundService(requireContext(), intent)
+            FlicDiagnostics.record(requireContext(), "refresh requested from settings")
 
             // Delay update to show "Refreshing" state briefly
             view?.postDelayed({
                 updateButtonList()
                 Toast.makeText(requireContext(), "Refresh triggered for ${buttonsToRefresh.size} button(s)", Toast.LENGTH_SHORT).show()
-            }, 1500)
+                binding?.btnRefresh?.isEnabled = true
+            }, 5000)
         }
 
         private fun setupRecyclerView() {
@@ -176,6 +199,9 @@ class FlicSecretMenuDialog : DialogFragment() {
                 onDisabledChanged = { button, isDisabled ->
                     saveDisabledState(button, isDisabled)
                 },
+                onRefreshButtonClicked = { button ->
+                    refreshButton(button)
+                },
                 onForgetButtonClicked = { button ->
                     forgetFlicButton(button)
                 }
@@ -184,25 +210,60 @@ class FlicSecretMenuDialog : DialogFragment() {
             binding?.rvFlicButtons?.adapter = flicButtonAdapter
         }
 
+        private fun refreshButton(button: Flic2Button) {
+            if (disabledButtons.contains(button.bdAddr)) {
+                Toast.makeText(requireContext(), "Enable ${button.name} before reconnecting", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val intent = android.content.Intent(requireContext(), Flic2SampleService::class.java).apply {
+                action = Flic2SampleService.ACTION_REFRESH_FLIC_BUTTON
+                putExtra(Flic2SampleService.EXTRA_FLIC_ADDRESS, button.bdAddr)
+            }
+            ContextCompat.startForegroundService(requireContext(), intent)
+            binding?.tvFlicStatus?.text = "Reconnecting ${button.name}..."
+            Toast.makeText(requireContext(), "Reconnecting ${button.name}", Toast.LENGTH_SHORT).show()
+            FlicDiagnostics.record(requireContext(), "individual refresh requested for ${button.bdAddr}")
+            view?.postDelayed({ updateButtonList() }, 5000)
+        }
+
         private fun updateButtonList() {
             buttons.clear()
             val manager = Flic2Manager.getInstance()
             buttons.addAll(manager.buttons)
 
-            // Add listeners to each button to track status changes in real-time while dialog is open
             for (button in buttons) {
-                button.addListener(object : io.flic.flic2libandroid.Flic2ButtonListener() {
-                    override fun onConnect(button: Flic2Button) {
-                        activity?.runOnUiThread { flicButtonAdapter.notifyDataSetChanged() }
-                    }
-                    override fun onDisconnect(button: Flic2Button) {
-                        activity?.runOnUiThread { flicButtonAdapter.notifyDataSetChanged() }
-                    }
-                })
+                button.removeListener(statusListener)
+                button.addListener(statusListener)
             }
 
             flicButtonAdapter.notifyDataSetChanged()
-            binding?.tvFlicStatus?.text = if (buttons.isEmpty()) "No buttons found. Press scan to begin." else "${buttons.size} button(s) found."
+            updateConnectionSummary()
+        }
+
+        private fun refreshStatusOnUiThread() {
+            activity?.runOnUiThread {
+                if (_binding != null) {
+                    flicButtonAdapter.notifyDataSetChanged()
+                    updateConnectionSummary()
+                }
+            }
+        }
+
+        private fun updateConnectionSummary() {
+            if (buttons.isEmpty()) {
+                binding?.tvFlicStatus?.text = "No buttons found. Press scan to begin."
+                return
+            }
+            val ready = buttons.count { it.connectionState == Flic2Button.CONNECTION_STATE_CONNECTED_READY }
+            val low = buttons.mapNotNull { button ->
+                button.lastKnownBatteryLevel?.takeIf { it.estimatedPercentage <= 20 }?.let {
+                    "${button.name} battery ${it.estimatedPercentage}%"
+                }
+            }
+            binding?.tvFlicStatus?.text = buildString {
+                append("$ready of ${buttons.size} connected and ready")
+                if (low.isNotEmpty()) append("\nWarning: ${low.joinToString()}")
+            }
         }
 
 
@@ -332,21 +393,17 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
         private fun forgetFlicButton(button: Flic2Button) {
-
-
-
+            button.removeListener(statusListener)
+            button.disconnectOrAbortPendingConnection()
             Flic2Manager.getInstance().forgetButton(button)
-
-
-
             Toast.makeText(requireContext(), "Forgot button ${button.name}", Toast.LENGTH_SHORT).show()
-
-
-
             updateButtonList()
-
-
-
+            if (Flic2Manager.getInstance().buttons.isEmpty()) {
+                requireContext().stopService(
+                    android.content.Intent(requireContext(), Flic2SampleService::class.java)
+                )
+            }
+            binding?.tvFlicStatus?.text = "Button forgotten. Wait a few seconds, then hold the Flic for 7 seconds and press Scan."
         }
 
 
@@ -356,14 +413,49 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
         private fun startScan() {
+            if (scanInProgress) {
+                Toast.makeText(requireContext(), "A Flic scan is already running.", Toast.LENGTH_SHORT).show()
+                return
+            }
+            scanInProgress = true
+            binding?.btnScan?.isEnabled = false
+            binding?.tvFlicStatus?.text = "Preparing Bluetooth for pairing..."
 
+            val manager = Flic2Manager.getInstance()
+            val existingButtons = manager.buttons.toList()
+            var connectionsRestored = false
 
+            fun restoreExistingConnections() {
+                if (connectionsRestored) return
+                connectionsRestored = true
+                existingButtons.forEach { button ->
+                    try { button.connect() } catch (e: Exception) {
+                        Log.w("Flic2", "Could not reconnect ${button.bdAddr} after scan", e)
+                    }
+                }
+                context?.let { FlicDiagnostics.record(it, "pairing scan finished; reconnecting ${existingButtons.size} existing button(s)") }
+            }
 
-            binding?.tvFlicStatus?.text = "Scanning..."
+            // Some older Android Bluetooth stacks (notably this Huawei/Android 9
+            // device) time out a new Flic GATT pairing while two existing Flic
+            // GATT links remain active. Release them only for the duration of the
+            // scan, then restore every existing desired connection in onComplete.
+            existingButtons.forEach { button ->
+                try { button.disconnectOrAbortPendingConnection() } catch (e: Exception) {
+                    Log.w("Flic2", "Could not pause ${button.bdAddr} before scan", e)
+                }
+            }
+            FlicDiagnostics.record(requireContext(), "pairing scan requested; paused ${existingButtons.size} existing button(s)")
 
+            Handler(Looper.getMainLooper()).postDelayed({
+                if (!isAdded || !scanInProgress) {
+                    restoreExistingConnections()
+                    return@postDelayed
+                }
+                binding?.tvFlicStatus?.text = "Scanning... Hold the new Flic for 7 seconds."
 
-
-            Flic2Manager.getInstance().startScan(object : Flic2ScanCallback {
+                try {
+                    manager.startScan(object : Flic2ScanCallback {
 
 
 
@@ -420,9 +512,10 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
                 override fun onComplete(result: Int, subCode: Int, button: Flic2Button?) {
-
-
-
+                    scanInProgress = false
+                    binding?.btnScan?.isEnabled = true
+                    restoreExistingConnections()
+                    context?.let { FlicDiagnostics.record(it, "pairing scan complete result=$result subCode=$subCode button=${button?.bdAddr ?: "none"}") }
                     if (result == MainActivity.RESULT_SUCCESS && button != null) {
 
 
@@ -440,25 +533,59 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
                     } else {
-
-
-
-                        binding?.tvFlicStatus?.text = "Scan failed. Please try again."
-
-
-
+                        val error = scanErrorMessage(result, subCode)
+                        Log.e("Flic2", "Settings scan failed: result=$result subCode=$subCode: $error")
+                        binding?.tvFlicStatus?.text = error
+                        // Pairing may finish after this dialog has been closed or
+                        // recreated. Never crash the app from a stale callback.
+                        context?.let { Toast.makeText(it, error, Toast.LENGTH_LONG).show() }
                     }
 
 
 
                 }
 
+                override fun onAskToAcceptPairRequest() {
+                    binding?.tvFlicStatus?.text = "Accept Pair & Connect in Android Bluetooth settings."
+                    context?.let {
+                        FlicDiagnostics.record(it, "system pairing confirmation requested; opening Bluetooth settings")
+                        Toast.makeText(it, "Tap Pair or Pair & Connect in Bluetooth settings", Toast.LENGTH_LONG).show()
+                    }
+                    try {
+                        startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                    } catch (e: Exception) {
+                        Log.e("Flic2", "Could not open Bluetooth settings for pairing confirmation", e)
+                    }
+                }
 
 
-            })
+
+                    })
+                } catch (e: Exception) {
+                    scanInProgress = false
+                    binding?.btnScan?.isEnabled = true
+                    restoreExistingConnections()
+                    Log.e("Flic2", "Could not start pairing scan", e)
+                    binding?.tvFlicStatus?.text = "Could not start Bluetooth scan. Try again."
+                }
+            }, 1500L)
 
 
 
+        }
+
+        private fun scanErrorMessage(result: Int, subCode: Int): String = when (result) {
+            MainActivity.RESULT_FAILED_ALREADY_RUNNING -> "A Flic scan is already running. Please wait."
+            MainActivity.RESULT_FAILED_BLUETOOTH_OFF -> "Bluetooth is off. Turn it on and try again."
+            MainActivity.RESULT_FAILED_SCAN_ERROR -> "Android could not start Bluetooth scanning. Wait 30 seconds and try once."
+            MainActivity.RESULT_FAILED_NO_NEW_BUTTONS_FOUND -> "No new Flic found. Hold it for 7 seconds until it blinks."
+            MainActivity.RESULT_FAILED_BUTTON_ALREADY_CONNECTED_TO_OTHER_DEVICE -> "This Flic is connected to another phone, tablet, or computer. Turn Bluetooth off on that device, then hold the Flic for 7 seconds and scan again."
+            MainActivity.RESULT_FAILED_CONNECT_TIMED_OUT -> "The Flic was found, but connecting timed out. Put it closer and try again."
+            MainActivity.RESULT_FAILED_VERIFY_TIMED_OUT -> "The Flic was found, but verification timed out. Try again."
+            MainActivity.RESULT_SYSTEM_PAIRING_DIALOG_NOT_ACCEPTED -> "Pairing was not accepted. Scan again and accept Android's pairing dialog."
+            io.flic.flic2libandroid.Flic2ButtonListener.FAILURE_BUTTON_NOT_IN_PAIRABLE_MODE ->
+                "Flic found, but it is not in pairing mode. Hold it for 7 seconds until it flashes, release it, then scan immediately."
+            else -> "Flic scan failed (code $result/$subCode)."
         }
 
 
@@ -496,6 +623,19 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
             prefs.edit().putBoolean(key, isDisabled).apply()
+
+            if (isDisabled) {
+                button.disconnectOrAbortPendingConnection()
+                Toast.makeText(requireContext(), "${button.name} released from this device", Toast.LENGTH_SHORT).show()
+            } else {
+                button.connect()
+                ContextCompat.startForegroundService(
+                    requireContext(),
+                    android.content.Intent(requireContext(), Flic2SampleService::class.java)
+                )
+                Toast.makeText(requireContext(), "Connecting ${button.name} on this device", Toast.LENGTH_SHORT).show()
+            }
+            refreshStatusOnUiThread()
 
 
 
@@ -596,9 +736,7 @@ class FlicSecretMenuDialog : DialogFragment() {
 
 
         override fun onDestroyView() {
-
-
-
+            buttons.forEach { it.removeListener(statusListener) }
             super.onDestroyView()
 
 

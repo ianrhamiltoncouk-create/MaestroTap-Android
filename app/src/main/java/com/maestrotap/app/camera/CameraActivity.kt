@@ -445,6 +445,9 @@ fun MainScreen(onBack: () -> Unit) {
         if (CameraStateStore.scannedHost == null) {
             CameraStateStore.scannedHost = prefs.getString("camera_scanned_host", null)
         }
+        if (CameraStateStore.sessionToken == null) {
+            CameraStateStore.sessionToken = prefs.getString("camera_session_token", null)
+        }
     }
 
     var streamingManager: StreamingManager? by remember { mutableStateOf(null) }
@@ -471,9 +474,10 @@ fun MainScreen(onBack: () -> Unit) {
     var isFrontCamera by remember { mutableStateOf(CameraStateStore.isFrontCamera) }
     var menuExpanded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(scannedHost, isStreaming, isDualCameraEnabled, pipPosition, pipFrame, streamQuality, isFrontCamera, manualRotation, cameraId) {
+    LaunchedEffect(scannedHost, isStreaming, isConnecting, isDualCameraEnabled, pipPosition, pipFrame, streamQuality, isFrontCamera, manualRotation, cameraId) {
         CameraStateStore.scannedHost = scannedHost
         CameraStateStore.isStreaming = isStreaming
+        CameraStateStore.isStreamConnecting = isConnecting
         CameraStateStore.isDualCameraEnabled = isDualCameraEnabled
         CameraStateStore.pipPosition = pipPosition
         CameraStateStore.pipFrame = pipFrame
@@ -488,28 +492,43 @@ fun MainScreen(onBack: () -> Unit) {
     }
 
     val autoConnectedMsg = stringResource(R.string.auto_connected_pc)
+    // Keep discovery active even after pairing. Laptop addresses commonly change
+    // after a router or laptop restart; a valid signed broadcast is authoritative
+    // and should replace a stale saved address automatically.
+    // Restart the socket whenever connection state changes. This is important on
+    // older Android builds where a long-lived broadcast socket can silently stop
+    // delivering packets after Wi-Fi or UI lifecycle transitions.
     LaunchedEffect(scannedHost) {
-        if (scannedHost == null) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 var socket: java.net.DatagramSocket? = null
                 try {
-                    socket = java.net.DatagramSocket(9998)
-                    socket.soTimeout = 3000
+                    socket = java.net.DatagramSocket(null).apply {
+                        reuseAddress = true
+                        bind(java.net.InetSocketAddress(9998))
+                        soTimeout = 3000
+                    }
+                    Log.d("MainScreen", "Discovery listener active; current receiver=$scannedHost")
                     val buffer = ByteArray(256)
                     val packet = java.net.DatagramPacket(buffer, buffer.size)
-                    while (isActive && scannedHost == null) {
+                    while (isActive) {
                         try {
+                            packet.length = buffer.size
                             socket.receive(packet)
                             val fullMessage = String(packet.data, 0, packet.length).trim()
-                            if (fullMessage.startsWith("STAGECAST_RECEIVER_")) {
-                                val ip = fullMessage.removePrefix("STAGECAST_RECEIVER_")
+                            val token = CameraStateStore.sessionToken
+                            val discovery = token?.let { StagecastSecurity.verify(it, fullMessage) }
+                            if (discovery?.startsWith("DISCOVER:") == true) {
+                                val ip = discovery.removePrefix("DISCOVER:")
                                 val ipv4Pattern = Regex("^((25[0-5]|(2[0-4]|1\\d|[1-9]|)\\d)\\.?\\b){4}$")
                                 if (ipv4Pattern.matches(ip)) {
                                     coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                                        scannedHost = ip
-                                        context.getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE)
-                                            .edit().putString("camera_scanned_host", ip).apply()
-                                        android.widget.Toast.makeText(context, String.format(autoConnectedMsg, ip), android.widget.Toast.LENGTH_SHORT).show()
+                                        if (scannedHost != ip) {
+                                            Log.i("MainScreen", "Authenticated receiver discovered at $ip")
+                                            scannedHost = ip
+                                            context.getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE)
+                                                .edit().putString("camera_scanned_host", ip).apply()
+                                            android.widget.Toast.makeText(context, String.format(autoConnectedMsg, ip), android.widget.Toast.LENGTH_SHORT).show()
+                                        }
                                     }
                                 }
                             }
@@ -521,7 +540,6 @@ fun MainScreen(onBack: () -> Unit) {
                     socket?.close()
                 }
             }
-        }
     }
 
     val imageAnalysis = remember(streamQuality) { 
@@ -690,7 +708,7 @@ fun MainScreen(onBack: () -> Unit) {
         } else {
             coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
                 isConnecting = true
-                val client = StreamingClient()
+                val client = StreamingClient(context)
                 client.onError = {
                     coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
                         streamingManager?.stopRecording()
@@ -702,7 +720,8 @@ fun MainScreen(onBack: () -> Unit) {
                     }
                 }
                 try {
-                    client.connect(scannedHost!!, 8888)
+                    val token = CameraStateStore.sessionToken ?: error("Receiver must be paired by QR code")
+                    client.connect(scannedHost!!, 8888, token)
                     val manager = StreamingManager(context, client)
                     manager.manualRotation = manualRotation
                     manager.zoomRatio = zoomRatio
@@ -751,7 +770,7 @@ fun MainScreen(onBack: () -> Unit) {
                 coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
                     if (!isStreaming && !isConnecting) {
                         isConnecting = true
-                        val client = StreamingClient()
+                        val client = StreamingClient(context)
                         client.onError = {
                             coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
                                 streamingManager?.stopRecording()
@@ -763,7 +782,8 @@ fun MainScreen(onBack: () -> Unit) {
                             }
                         }
                         try {
-                            client.connect(scannedHost!!, 8888)
+                            val token = CameraStateStore.sessionToken ?: error("Receiver must be paired by QR code")
+                            client.connect(scannedHost!!, 8888, token)
                             val manager = StreamingManager(context, client)
                             manager.manualRotation = manualRotation
                             streamingManager = manager
@@ -809,12 +829,14 @@ fun MainScreen(onBack: () -> Unit) {
         QrCodeScanner(
             onQrCodeScanned = { result ->
                 try {
-                    val parts = result.split(":")
-                    val ipv4Pattern = Regex("^((25[0-5]|(2[0-4]|1\\d|[1-9]|)\\d)\\.?\\b){4}$")
-                    if (parts.size == 2 && ipv4Pattern.matches(parts[0])) {
-                        scannedHost = parts[0]
+                    StagecastSecurity.parsePairing(result)?.let { pairing ->
+                        scannedHost = pairing.host
+                        CameraStateStore.sessionToken = pairing.token
                         context.getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE)
-                            .edit().putString("camera_scanned_host", parts[0]).apply()
+                            .edit()
+                            .putString("camera_scanned_host", pairing.host)
+                            .putString("camera_session_token", pairing.token)
+                            .apply()
                     }
                 } catch (e: Exception) {}
                 showScanner = false
@@ -1075,7 +1097,7 @@ fun MainScreen(onBack: () -> Unit) {
                                         }
                                     } else {
                                         coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                                            val client = StreamingClient()
+                                            val client = StreamingClient(context)
                                             client.onError = {
                                                 coroutineScope.launch(kotlinx.coroutines.Dispatchers.Main) {
                                                     streamingManager?.stopRecording()
@@ -1086,7 +1108,8 @@ fun MainScreen(onBack: () -> Unit) {
                                                 }
                                             }
                                             try {
-                                                client.connect(scannedHost!!, 8888)
+                                                val token = CameraStateStore.sessionToken ?: error("Receiver must be paired by QR code")
+                                                client.connect(scannedHost!!, 8888, token)
                                                 val manager = StreamingManager(context, client)
                                                 manager.manualRotation = manualRotation
                                                 streamingManager = manager
@@ -1115,7 +1138,40 @@ fun MainScreen(onBack: () -> Unit) {
                                 }
                             }
                             Spacer(modifier = Modifier.height(8.dp))
-                            Button(onClick = { if (!isStreaming) scannedHost = null }, enabled = !isStreaming, colors = btnColors) { Text(stringResource(R.string.disconnect)) }
+                            Button(
+                                onClick = {
+                                    showScanner = true
+                                    menuExpanded = false
+                                },
+                                enabled = !isStreaming,
+                                colors = btnColors
+                            ) { Text("Pair Another Receiver") }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    if (!isStreaming) {
+                                        val lastKnownHost = context
+                                            .getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE)
+                                            .getString("camera_scanned_host", null)
+                                        scannedHost = null
+                                        // Preserve the historical behaviour: Disconnect
+                                        // resets the live session, then the paired receiver
+                                        // is selected again automatically. Signed discovery
+                                        // can still replace this address if the laptop moved.
+                                        if (!lastKnownHost.isNullOrBlank()) {
+                                            coroutineScope.launch {
+                                                kotlinx.coroutines.delay(2_000)
+                                                if (scannedHost == null) {
+                                                    Log.i("MainScreen", "Retrying paired receiver at $lastKnownHost")
+                                                    scannedHost = lastKnownHost
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = !isStreaming,
+                                colors = btnColors
+                            ) { Text(stringResource(R.string.disconnect)) }
                         }
                         
                         Spacer(modifier = Modifier.height(16.dp))

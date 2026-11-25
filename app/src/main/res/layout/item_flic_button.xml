@@ -34,10 +34,20 @@
             android:layout_marginEnd="8dp" />
 
         <ImageButton
+            android:id="@+id/btnRefreshFlic"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Reconnect this button"
+            android:src="@android:drawable/ic_popup_sync"
+            android:tooltipText="Reconnect this button" />
+
+        <ImageButton
             android:id="@+id/btnForget"
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Forget this button"
             android:src="@android:drawable/ic_menu_delete"
             android:tooltipText="Forget this button" />
     </LinearLayout>

@@ -8,6 +8,13 @@ import threading
 import json
 import ctypes
 import queue
+import base64
+import hashlib
+import hmac
+import secrets
+import struct
+import uuid
+from urllib.parse import urlencode
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from PIL import Image, ImageTk
@@ -38,7 +45,7 @@ except Exception as e:
     ZBAR_AVAILABLE = False
 
 # --- Terminal Logging ---
-VERSION = "v3.3.9 Ultra-Stable"
+VERSION = "v3.3.10 Offline-Show"
 print(f"--- MaestroTap Receiver {VERSION} ---", flush=True)
 
 
@@ -55,6 +62,8 @@ import logging
 PORT_TCP = 8888
 PORT_UDP = 9999
 PORT_TCP_CMD = 10000
+STAGECAST_VERSION = "SC1"
+STAGECAST_MAX_CLOCK_SKEW_MS = 30_000
 
 # --- Logging Setup ---
 def get_user_data_dir():
@@ -121,6 +130,30 @@ def get_ffplay_path():
     return exe
 
 def get_local_ip():
+    if sys.platform.startswith('win'):
+        try:
+            # Ignore VPN/virtual adapters. They can own Windows' default route
+            # while being unreachable from phones on the physical show LAN.
+            command = (
+                "Get-NetIPConfiguration | Where-Object { "
+                "$_.NetAdapter.Status -eq 'Up' -and "
+                "$_.NetAdapter.HardwareInterface -eq $true -and $_.IPv4Address } | "
+                "ForEach-Object { $_.IPv4Address.IPAddress } | ConvertTo-Json -Compress"
+            )
+            flags = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
+            result = subprocess.run(
+                ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', command],
+                capture_output=True, text=True, timeout=5, creationflags=flags
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                addresses = json.loads(result.stdout)
+                if isinstance(addresses, str): addresses = [addresses]
+                for address in addresses:
+                    if address and not address.startswith(('127.', '169.254.')):
+                        return address
+        except Exception as e:
+            log_debug(f"[NETWORK] Physical adapter detection failed: {e}")
+
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.connect(('10.255.255.255', 1))
@@ -128,6 +161,46 @@ def get_local_ip():
     except: IP = '127.0.0.1'
     finally: s.close()
     return IP
+
+def _b64url(data):
+    return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
+
+def _decode_token(token):
+    try:
+        raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
+        return raw if len(raw) == 32 else None
+    except Exception:
+        return None
+
+def get_or_create_stagecast_token():
+    path = os.path.join(get_user_data_dir(), "stagecast_token")
+    try:
+        with open(path, "r", encoding="ascii") as token_file:
+            token = token_file.read().strip()
+            if _decode_token(token) is not None:
+                return token
+    except (OSError, UnicodeError):
+        pass
+    token = _b64url(secrets.token_bytes(32))
+    with open(path, "w", encoding="ascii") as token_file:
+        token_file.write(token)
+    return token
+
+def stagecast_sign(token, payload):
+    timestamp = int(time.time() * 1000)
+    nonce = str(uuid.uuid4())
+    body = f"{timestamp}|{nonce}|{payload}"
+    mac = hmac.new(_decode_token(token), body.encode("utf-8"), hashlib.sha256).digest()
+    return f"{STAGECAST_VERSION}|{body}|{_b64url(mac)}"
+
+def recv_exact(sock, size):
+    chunks = bytearray()
+    while len(chunks) < size:
+        chunk = sock.recv(size - len(chunks))
+        if not chunk:
+            raise EOFError("Connection closed")
+        chunks.extend(chunk)
+    return bytes(chunks)
 
 class ReceiverApp:
     def __init__(self, root):
@@ -165,6 +238,8 @@ class ReceiverApp:
         self.track_start_offset = 0.0
         self.cross_fade_ms = tk.IntVar(value=1500)
         self.cmd_history = {} 
+        self.stagecast_token = get_or_create_stagecast_token()
+        self.stagecast_nonces = {}
         self.sfx_cache = {} 
         self.audio_index = {} # Optimized O(1) lookup map
 
@@ -593,7 +668,10 @@ class ReceiverApp:
 
     def _update_qr(self):
         qr = qrcode.QRCode(version=1, box_size=5, border=1)
-        qr.add_data(f"{get_local_ip()}:{PORT_TCP}")
+        pairing = "maestrotap-stagecast://pair?" + urlencode({
+            "host": get_local_ip(), "port": PORT_TCP, "token": self.stagecast_token
+        })
+        qr.add_data(pairing)
         qr.make(fit=True)
         img = ImageTk.PhotoImage(qr.make_image(fill_color="white", back_color="#17161D").resize((120, 120), Image.Resampling.NEAREST))
         self.qr_label.config(image=img)
@@ -604,7 +682,8 @@ class ReceiverApp:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         while self.is_listening:
             try:
-                sock.sendto(f"STAGECAST_RECEIVER_{get_local_ip()}".encode('utf-8'), ('255.255.255.255', 9998))
+                message = stagecast_sign(self.stagecast_token, f"DISCOVER:{get_local_ip()}")
+                sock.sendto(message.encode('utf-8'), ('255.255.255.255', 9998))
             except: pass
             time.sleep(2)
 
@@ -653,9 +732,17 @@ class ReceiverApp:
                 log_error("Virtual Camera failed to initialize", e)
 
         try:
+            # Android DataOutputStream.writeUTF uses a two-byte big-endian byte
+            # count. Stagecast envelopes contain ASCII only, so normal UTF-8 is
+            # byte-compatible with Java's modified UTF encoding here.
+            auth_size = struct.unpack(">H", recv_exact(conn, 2))[0]
+            auth = recv_exact(conn, auth_size).decode("utf-8")
+            if self._verify_stagecast(auth) != "STREAM":
+                log_debug("[STREAM] Rejected unauthenticated connection.")
+                return
             buffer = bytearray()
             while self.is_listening:
-                chunk = conn.recv(16384) 
+                chunk = conn.recv(16384)
                 if not chunk:
                     log_debug("[STREAM] Connection closed by app.")
                     break
@@ -676,10 +763,15 @@ class ReceiverApp:
 
                 if vcam:
                     buffer.extend(chunk)
-                    start = buffer.find(b'\xff\xd8')
-                    end = buffer.find(b'\xff\xd9', start)
-                    if start != -1 and end != -1:
-                        jpg = buffer[start:end+2]; del buffer[:end+2]
+                    while True:
+                        start = buffer.find(b'\xff\xd8')
+                        end = buffer.find(b'\xff\xd9', start + 2) if start != -1 else -1
+                        if start == -1 or end == -1:
+                            if start > 0:
+                                del buffer[:start]
+                            break
+                        jpg = bytes(buffer[start:end + 2])
+                        del buffer[:end + 2]
                         try:
                             f = cv2.imdecode(np.frombuffer(jpg, dtype=np.uint8), cv2.IMREAD_COLOR)
                             if f is not None:
@@ -737,7 +829,10 @@ class ReceiverApp:
     def _process_command(self, msg):
         now = time.time()
         print(f"[RAW-CMD] {msg}", flush=True)
-        msg = msg.strip()
+        msg = self._verify_stagecast(msg.strip())
+        if msg is None:
+            log_debug("[CMD] Rejected unauthenticated command.")
+            return
         parts = msg.split('::')
         cmd = parts[0].strip().upper()
         if "VOLUME" not in cmd:
@@ -898,6 +993,31 @@ class ReceiverApp:
                 try: s.set_volume(nv)
                 except: pass
             print(f"[VOLUME] Adjusted to: {nv:.2f} (Track: {self.track_volume:.2f}, Master: {self.master_volume:.2f})", flush=True)
+
+    def _verify_stagecast(self, envelope):
+        try:
+            version, timestamp_text, nonce, payload, supplied_mac = envelope.split('|', 4)
+            timestamp = int(timestamp_text)
+            now_ms = int(time.time() * 1000)
+            # Show networks are often deliberately offline, so the phone and
+            # laptop clocks may not be synchronized. Authenticate with the
+            # pairing key and one-time nonce without rejecting clock skew.
+            if version != STAGECAST_VERSION:
+                return None
+            body = f"{timestamp}|{nonce}|{payload}"
+            expected = _b64url(hmac.new(
+                _decode_token(self.stagecast_token), body.encode("utf-8"), hashlib.sha256
+            ).digest())
+            if not hmac.compare_digest(expected, supplied_mac):
+                return None
+            cutoff = now_ms - STAGECAST_MAX_CLOCK_SKEW_MS
+            self.stagecast_nonces = {key: seen for key, seen in self.stagecast_nonces.items() if seen >= cutoff}
+            if nonce in self.stagecast_nonces:
+                return None
+            self.stagecast_nonces[nonce] = now_ms
+            return payload
+        except (TypeError, ValueError):
+            return None
 
     def _usb_link(self):
         try:

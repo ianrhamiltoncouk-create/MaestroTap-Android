@@ -13,7 +13,9 @@ object CameraStateStore {
         get() = appModeFlow.value
         set(value) { appModeFlow.value = value }
     var scannedHost: String? = null
-    var isStreaming: Boolean = false
+    var sessionToken: String? = null
+    @Volatile var isStreaming: Boolean = false
+    @Volatile var isStreamConnecting: Boolean = false
     var isDualCameraEnabled: Boolean = false
     var pipPosition: String = "Bottom Right"
     var pipFrame: Boolean = true
@@ -36,6 +38,7 @@ object CameraStateStore {
     fun init(context: android.content.Context) {
         val prefs = context.getSharedPreferences("maestro_prefs", android.content.Context.MODE_PRIVATE)
         scannedHost = prefs.getString("camera_scanned_host", null)
+        sessionToken = prefs.getString("camera_session_token", null)
         cameraId = prefs.getInt("camera_device_id", 0)
         manualRotation = prefs.getInt("camera_manual_rotation", 0)
     }

@@ -14,7 +14,7 @@ object AppConfig {
 
     const val ENABLE_STAGE_MEDIA = true
 
-    const val PC_RECEIVER_URL = "https://github.com/ianrhamiltoncouk-create/stagecast-receiver-3.3.9/releases/latest"
+    const val PC_RECEIVER_URL = "https://www.maestrotap.com/#downloads"
 
     /**
      * Checks if media features should be active.
@@ -25,7 +25,7 @@ object AppConfig {
         val prefs = context.getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
         
         // 1. Check if manually enabled via secret code (permanent)
-        val runtimeEnabled = prefs.getBoolean("runtime_media_enabled", false)
+        val runtimeEnabled = BuildConfig.DEBUG && prefs.getBoolean("runtime_media_enabled", false)
         
         // 2. Check if 3-Month Pro Promo is active
         val promoStartTime = prefs.getLong("promo_3m_start_time", 0L)
@@ -36,7 +36,8 @@ object AppConfig {
         } else false
 
         // 3. Check if standard Google Play Pro is active (using the same preference key ProVersionManager uses)
-        val isGooglePlayPro = prefs.getBoolean("is_pro_version", false) || prefs.getBoolean("is_pro_promo", false)
+        val isGooglePlayPro = prefs.getBoolean("is_pro_version", false) ||
+            (BuildConfig.DEBUG && prefs.getBoolean("is_pro_promo", false))
 
         return runtimeEnabled || isPromoActive || isGooglePlayPro
     }

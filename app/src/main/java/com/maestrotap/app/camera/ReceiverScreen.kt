@@ -120,6 +120,8 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
     
     // Media Library State
     val prefs = remember { context.getSharedPreferences("projector_prefs", Context.MODE_PRIVATE) }
+    val sessionToken = remember { StagecastSecurity.getOrCreateReceiverToken(context) }
+    val streamClientActive = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     val imageSlots = remember { mutableStateListOf<String?>().apply { 
         repeat(5) { add(prefs.getString("image_slot_$it", null)) } 
     } }
@@ -227,7 +229,7 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
                     val udpSocket = DatagramSocket()
                     udpSocket.broadcast = true
                     while (isActive) {
-                        val msg = "STAGECAST_RECEIVER_$ipAddress"
+                        val msg = StagecastSecurity.sign(sessionToken, StagecastSecurity.discoveryPayload(ipAddress))
                         val data = msg.toByteArray()
                         val packet = DatagramPacket(data, data.size, java.net.InetAddress.getByName("255.255.255.255"), 9998)
                         udpSocket.send(packet)
@@ -246,11 +248,12 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
                             val client = serverSocket.accept()
                             scope.launch(Dispatchers.IO) {
                                 try {
+                                    client.soTimeout = 3_000
                                     val input = client.getInputStream().bufferedReader()
                                     val line = input.readLine()
-                                    if (line != null) {
-                                        Log.d("ReceiverScreen", "Received TCP command: $line")
-                                        CameraStateStore.sendCommand(line.trim())
+                                    val command = line?.let { StagecastSecurity.verify(sessionToken, it.trim()) }
+                                    if (command != null) {
+                                        CameraStateStore.sendCommand(command.substringBefore("::"))
                                     }
                                 } catch (e: Exception) { Log.e("ReceiverScreen", "TCP Command Client error", e) }
                                 finally { client.close() }
@@ -268,9 +271,10 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
                     while (isActive) {
                         val packet = DatagramPacket(buffer, buffer.size)
                         udpSocket.receive(packet)
-                        val msg = String(packet.data, 0, packet.length).trim()
-                        Log.d("ReceiverScreen", "Received UDP command: $msg")
-                        CameraStateStore.sendCommand(msg)
+                        val envelope = String(packet.data, 0, packet.length).trim()
+                        StagecastSecurity.verify(sessionToken, envelope)?.let { command ->
+                            CameraStateStore.sendCommand(command.substringBefore("::"))
+                        }
                     }
                 } catch (e: Exception) { Log.e("ReceiverScreen", "UDP Command Listener error", e) }
             }
@@ -285,22 +289,24 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
                         
                         while (isActive) {
                             val socket = serverSocket.accept()
+                            if (!streamClientActive.compareAndSet(false, true)) {
+                                socket.close()
+                                continue
+                            }
                             scope.launch(Dispatchers.IO) {
-                                isConnected = true
-                                activeImageType = "STREAM"
-                                Log.d("ReceiverScreen", "MJPEG Stream Connected from ${socket.inetAddress.hostAddress}")
-                                
                                 try {
-                                    handleConnection(socket) { bmp ->
-                                        currentStreamImage = bmp.asImageBitmap()
-                                    }
+                                    socket.soTimeout = 5_000
+                                    handleConnection(socket, sessionToken, onAuthenticated = {
+                                        isConnected = true
+                                        activeImageType = "STREAM"
+                                    }) { bmp -> currentStreamImage = bmp.asImageBitmap() }
                                 } finally {
-                                    Log.d("ReceiverScreen", "MJPEG Stream Disconnected")
                                     // Only clear if this was the last active connection or handle appropriately
                                     // For simplicity in a 1-to-1 projector model:
                                     isConnected = false
                                     if (activeImageType == "STREAM") activeImageType = null
                                     currentStreamImage = null
+                                    streamClientActive.set(false)
                                 }
                             }
                         }
@@ -449,6 +455,7 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
                     // Dashboard / Setup UI
                     ProjectorSetupUI(
                         ipAddress = ipAddress,
+                        sessionToken = sessionToken,
                         isConnected = isConnected,
                         imageSlots = imageSlots,
                         videoSlots = videoSlots,
@@ -478,6 +485,7 @@ fun ReceiverScreen(isPipMode: Boolean, onBack: () -> Unit) {
 @Composable
 fun ProjectorSetupUI(
     ipAddress: String,
+    sessionToken: String,
     isConnected: Boolean,
     imageSlots: List<String?>,
     videoSlots: List<String?>,
@@ -510,7 +518,9 @@ fun ProjectorSetupUI(
             border = androidx.compose.foundation.BorderStroke(1.dp, maestroPurple.copy(alpha = 0.3f))
         ) {
             Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                val qrBmp = remember(ipAddress) { generateQrCode("$ipAddress:8888", 300) }
+                val qrBmp = remember(ipAddress, sessionToken) {
+                    generateQrCode(StagecastSecurity.pairingUri(ipAddress, 8888, sessionToken), 300)
+                }
                 if (qrBmp != null) {
                     Image(
                         bitmap = qrBmp.asImageBitmap(),
@@ -621,13 +631,22 @@ fun MediaSlotItem(label: String, path: String?, onPick: (Uri?) -> Unit, isVideo:
 }
 
 
-private suspend fun handleConnection(socket: Socket, onFrame: suspend (android.graphics.Bitmap) -> Unit) {
+private suspend fun handleConnection(
+    socket: Socket,
+    sessionToken: String,
+    onAuthenticated: suspend () -> Unit,
+    onFrame: suspend (android.graphics.Bitmap) -> Unit
+) {
     withContext(Dispatchers.IO) {
         try {
             val input = java.io.DataInputStream(socket.getInputStream())
+            val authEnvelope = input.readUTF()
+            if (StagecastSecurity.verify(sessionToken, authEnvelope) != StagecastSecurity.streamPayload()) return@withContext
+            socket.soTimeout = 10_000
+            withContext(Dispatchers.Main) { onAuthenticated() }
             while (isActive) {
                 val size = input.readInt()
-                if (size <= 0 || size > 10 * 1024 * 1024) break
+                if (size <= 0 || size > 4 * 1024 * 1024) break
                 val frameData = ByteArray(size)
                 input.readFully(frameData)
                 val bmp = BitmapFactory.decodeByteArray(frameData, 0, size)
