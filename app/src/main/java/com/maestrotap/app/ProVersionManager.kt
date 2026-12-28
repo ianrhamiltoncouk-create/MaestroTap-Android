@@ -62,6 +62,10 @@ class ProVersionManager(
 
         externalScope.launch {
             val prefs = context.getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+
+            // Founding-user claims remain valid even after the temporary offer
+            // button is removed from a later app version.
+            val isFoundingUser = prefs.getBoolean(AppConfig.FOUNDING_USER_PRO_KEY, false)
             
             // 1. Check Permanent Promo
             val hasPromo = BuildConfig.DEBUG && prefs.getBoolean("is_pro_promo", false)
@@ -74,14 +78,36 @@ class ProVersionManager(
                 (currentTime - promoStartTime) < ninetyDaysMs
             } else false
 
-            if (hasPromo || isPromoActive) {
+            if (isFoundingUser || hasPromo || isPromoActive) {
                 _isProVersion.value = true
-                Log.d(TAG, "Pro version unlocked via promo. 3-Month Active: $isPromoActive")
+                Log.d(TAG, "Pro unlocked. Founding user: $isFoundingUser, 3-Month Active: $isPromoActive")
             } else {
                 Log.d(TAG, "No active promo found. Connecting to billing service.")
                 billingClient.startConnection(this@ProVersionManager)
             }
         }
+    }
+
+    /**
+     * Claims the temporary founding-user offer for this installation.
+     * The entitlement is not tied to the visibility of the offer button.
+     */
+    fun claimFoundingUserAccess(): Boolean {
+        if (!AppConfig.ENABLE_FOUNDING_USER_OFFER) return false
+
+        val prefs = context.getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+        val saved = prefs.edit()
+            .putBoolean(AppConfig.FOUNDING_USER_PRO_KEY, true)
+            .putLong("founding_user_claimed_at", System.currentTimeMillis())
+            .putInt("founding_user_claimed_version", BuildConfig.VERSION_CODE)
+            .commit()
+
+        if (saved) {
+            forceFreeMode = false
+            _isProVersion.value = true
+            Log.i(TAG, "Founding-user Pro access claimed.")
+        }
+        return saved
     }
 
     /**
@@ -246,15 +272,19 @@ class ProVersionManager(
                     }
                 }
                 if (!proPurchaseFound) {
-                    _isProVersion.value = false
+                    _isProVersion.value = hasFoundingUserAccess()
                     Log.d(TAG, "No active Pro purchase found.")
                 }
             }
         } else {
-            _isProVersion.value = false // No active Pro purchase found
+            _isProVersion.value = hasFoundingUserAccess()
             Log.d(TAG, "No active Pro purchase found.")
         }
     }
+
+    private fun hasFoundingUserAccess(): Boolean =
+        context.getSharedPreferences("maestro_prefs", Context.MODE_PRIVATE)
+            .getBoolean(AppConfig.FOUNDING_USER_PRO_KEY, false)
 
     fun launchPurchaseFlow(activity: Activity) {
         if (!billingClient.isReady) {

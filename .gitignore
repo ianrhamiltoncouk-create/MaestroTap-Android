@@ -16,3 +16,8 @@ local.properties
 dist/
 log.txt
 New folder/
+.kotlin/
+.wrangler/
+__pycache__/
+*.pyc
+cloudflare/*.zip

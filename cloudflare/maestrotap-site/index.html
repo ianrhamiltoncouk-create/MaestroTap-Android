@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MaestroTap | The Ultimate Show Control System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #0f0f0f; color: #f3f4f6; }
+        .purple-gradient { background: linear-gradient(135deg, #4c1d95 0%, #1e1b4b 100%); }
+        .card-glass { background: rgba(255, 255, 255, 0.03); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.05); }
+        .btn-purple { background-color: #7c3aed; transition: all 0.3s ease; }
+        .btn-purple:hover { background-color: #6d28d9; transform: translateY(-2px); box-shadow: 0 10px 15px -3px rgba(124, 58, 237, 0.3); }
+        .video-container { position: relative; padding-bottom: 56.25%; height: 0; overflow: hidden; max-width: 100%; }
+        .video-container iframe, .video-container video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 12px; }
+        html { scroll-behavior: smooth; }
+
+        /* Phone Animation */
+        @keyframes phoneIntro {
+            0% { transform: translateY(50px) rotateY(-45deg) rotateX(20deg) scale(0.8); opacity: 0; }
+            100% { transform: translateY(0) rotateY(-20deg) rotateX(10deg) scale(1); opacity: 1; }
+        }
+        .phone-mockup {
+            animation: phoneIntro 1.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            perspective: 1200px;
+            transform-style: preserve-3d;
+            width: 100%;
+            max-width: 280px;
+            margin: 0 auto;
+        }
+        .phone-frame {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 280/580;
+            background: #111;
+            /* Metallic bezel effect */
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 44px;
+            box-shadow:
+                /* Substantially increased cohesive side edge (12px thickness) */
+                1px 0 0 #444, 2px 0 0 #444,
+                3px 0 0 #3d3d3d, 4px 0 0 #3d3d3d,
+                5px 0 0 #333, 6px 0 0 #333,
+                7px 0 0 #2a2a2a, 8px 0 0 #2a2a2a,
+                9px 0 0 #222, 10px 0 0 #222,
+                11px 0 0 #111, 12px 0 0 #111,
+                /* Main drop shadows */
+                -40px 50px 100px rgba(0,0,0,0.8),
+                15px 0px 50px rgba(124, 58, 237, 0.15);
+            margin: 0 auto;
+            transform: rotateY(-25deg) rotateX(10deg);
+            transition: all 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+            padding: 4%;
+            background: linear-gradient(135deg, #222 0%, #000 100%);
+            transform-style: preserve-3d;
+        }
+        @media (max-width: 640px) {
+            .phone-frame {
+                border-radius: 30px;
+                box-shadow:
+                    1px 0 0 #444, 2px 0 0 #444,
+                    -20px 30px 60px rgba(0,0,0,0.8);
+                transform: rotateY(-15deg) rotateX(5deg);
+            }
+            .phone-notch { width: 80px; height: 18px; }
+        }
+        .phone-frame:hover {
+            transform: rotateY(-15deg) rotateX(5deg) scale(1.02);
+            box-shadow:
+                1px 0 0 #444, 2px 0 0 #333,
+                -20px 30px 80px rgba(0,0,0,0.9),
+                5px 0px 40px rgba(124, 58, 237, 0.25);
+        }
+        /* Side Buttons - Integrated into the thicker frame */
+        .phone-frame::before {
+            content: '';
+            position: absolute;
+            width: 5px;
+            height: 60px;
+            background: linear-gradient(to bottom, #444, #222);
+            left: -6px; /* Adjusted for thicker frame */
+            top: 120px;
+            border-radius: 4px 0 0 4px;
+            box-shadow: 0 80px 0 #333, 0 120px 0 #333;
+            transform: translateZ(-8px);
+        }
+        .phone-frame::after {
+            content: '';
+            position: absolute;
+            width: 5px;
+            height: 40px;
+            background: linear-gradient(to bottom, #444, #222);
+            right: -6px; /* Adjusted for thicker frame */
+            top: 150px;
+            border-radius: 0 4px 4px 0;
+            transform: translateZ(-8px);
+        }
+        .phone-screen {
+            width: 100%;
+            height: 100%;
+            background: #000;
+            border-radius: 34px;
+            overflow: hidden;
+            position: relative;
+            box-shadow: inset 0 0 20px rgba(0,0,0,0.5);
+        }
+        .phone-notch {
+            position: absolute;
+            top: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 100px;
+            height: 24px;
+            background: #111;
+            border-bottom-left-radius: 18px;
+            border-bottom-right-radius: 18px;
+            z-index: 10;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        /* Camera Lens in notch */
+        .phone-notch::after {
+            content: '';
+            width: 6px;
+            height: 6px;
+            background: #222;
+            border-radius: 50%;
+            box-shadow: 0 0 2px rgba(255,255,255,0.1);
+        }
+        /* Screen shine overlay */
+        .screen-shine {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(
+                125deg,
+                rgba(255,255,255,0.1) 0%,
+                rgba(255,255,255,0) 40%,
+                rgba(255,255,255,0.05) 60%,
+                rgba(255,255,255,0) 100%
+            );
+            pointer-events: none;
+            z-index: 5;
+        }
+    </style>
+</head>
+<body class="selection:bg-purple-500 selection:text-white">
+
+    <!-- Navigation -->
+    <nav class="fixed w-full z-50 px-6 py-4 bg-black/50 backdrop-blur-lg border-b border-white/5">
+        <div class="max-w-7xl mx-auto flex justify-between items-center">
+            <div class="flex items-center space-x-3">
+                <img src="images/logo.png" alt="MaestroTap Logo" class="w-10 h-10 rounded-xl shadow-lg shadow-purple-500/20">
+                <span class="text-xl font-bold tracking-tight">MaestroTap</span>
+            </div>
+            <div class="hidden md:flex space-x-8 text-sm font-medium text-gray-400">
+                <a href="#features" class="hover:text-white transition">Features</a>
+                <a href="#video" class="hover:text-white transition">Demo</a>
+                <a href="#downloads" class="hover:text-white transition">Downloads</a>
+                <a href="#privacy" class="hover:text-white transition text-purple-400">Privacy</a>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Hero Section -->
+    <header class="relative pt-40 pb-20 px-6 overflow-hidden">
+        <div class="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[600px] purple-gradient rounded-full blur-[120px] opacity-20 -z-10"></div>
+        <div class="max-w-7xl mx-auto flex flex-col lg:flex-row items-center gap-16">
+            <div class="flex-1 text-center lg:text-left">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-400 text-xs font-bold mb-6 tracking-wider uppercase">
+                    <i data-lucide="sparkles" class="w-3 h-3"></i>
+                    Now optimized for Android 15
+                </div>
+                <h1 class="text-5xl md:text-7xl font-bold tracking-tight mb-6 leading-tight">
+                    Master Your Show <br> with <span class="text-purple-500">One Tap</span>
+                </h1>
+                <p class="text-lg md:text-xl text-gray-400 mb-10 max-w-2xl mx-auto lg:mx-0 leading-relaxed">
+                    The ultimate show control system for performers. Orchestrate music, video, and camera cues directly from your Android device.
+                </p>
+                <div class="flex flex-col sm:flex-row justify-center lg:justify-start items-center gap-4">
+                    <a href="https://play.google.com/store/apps/details?id=com.maestrotap.app" class="btn-purple px-8 py-4 rounded-xl font-semibold flex items-center gap-2 shadow-xl shadow-purple-500/20">
+                        <i data-lucide="play" class="w-5 h-5 fill-current"></i>
+                        Get it on Google Play
+                    </a>
+                    <a href="#downloads" class="px-8 py-4 rounded-xl font-semibold bg-white/5 hover:bg-white/10 border border-white/10 transition flex items-center gap-2">
+                        <i data-lucide="download" class="w-5 h-5"></i>
+                        Download Receivers
+                    </a>
+                </div>
+            </div>
+            <div class="flex-1 flex justify-center">
+                <div class="phone-mockup">
+                    <div class="phone-frame">
+                        <div class="phone-notch"></div>
+                        <div class="phone-screen">
+                            <div class="screen-shine"></div>
+                            <!-- Drop your screenshot into MaestroTap/website/images/app_screenshot.png -->
+                            <img src="images/app_screenshot.png" alt="MaestroTap App Interface" class="w-full h-full object-cover bg-gray-900">
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Video Section -->
+    <section id="video" class="py-20 px-6 hidden">
+        <div class="max-w-4xl mx-auto">
+            <div class="text-center mb-12">
+                <h2 class="text-3xl font-bold mb-4">See it in Action</h2>
+                <p class="text-gray-400">Watch how MaestroTap transforms your stage performance.</p>
+            </div>
+            <div class="card-glass p-2 rounded-2xl shadow-2xl">
+                <div class="video-container">
+                    <!-- Placeholder for your video. Replace the src with your video link or local file -->
+                    <iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="MaestroTap Demo" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Features Section -->
+    <section id="features" class="py-20 px-6 bg-white/[0.01]">
+        <div class="max-w-7xl mx-auto">
+            <div class="text-center mb-16">
+                <h2 class="text-3xl font-bold mb-4">Killer Features</h2>
+                <p class="text-gray-400">Everything you need to run a flawless show from your pocket.</p>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                <!-- Feature 1 -->
+                <div class="group card-glass rounded-2xl overflow-hidden hover:border-purple-500/30 transition-colors">
+                    <div class="h-48 overflow-hidden">
+                        <img src="images/live_performance.jpg" alt="Live Performance" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+                    </div>
+                    <div class="p-8">
+                        <div class="w-12 h-12 rounded-xl purple-gradient flex items-center justify-center mb-6">
+                            <i data-lucide="camera" class="w-6 h-6"></i>
+                        </div>
+                        <h3 class="text-xl font-bold mb-3">Live Streaming</h3>
+                        <p class="text-gray-400 leading-relaxed">Stream your phone's camera directly to any PC or projector with ultra-low latency. Perfect for live demonstrations or POV shots.</p>
+                    </div>
+                </div>
+                <!-- Feature 2 -->
+                <div class="group card-glass rounded-2xl overflow-hidden hover:border-purple-500/30 transition-colors">
+                    <div class="h-48 overflow-hidden">
+                        <img src="images/flic_buttons.jpg" alt="Flic 2 Buttons" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+                    </div>
+                    <div class="p-8">
+                        <div class="w-12 h-12 rounded-xl purple-gradient flex items-center justify-center mb-6">
+                            <i data-lucide="zap" class="w-6 h-6"></i>
+                        </div>
+                        <h3 class="text-xl font-bold mb-3">Flic2 Support</h3>
+                        <p class="text-gray-400 leading-relaxed">Go hands-free. Map physical Flic2 Bluetooth buttons to any action—play, stop, fade, or trigger specific media cues.</p>
+                    </div>
+                </div>
+                <!-- Feature 3 -->
+                <div class="group card-glass rounded-2xl overflow-hidden hover:border-purple-500/30 transition-colors">
+                    <div class="h-48 overflow-hidden">
+                        <img src="images/audio_mixing.jpg" alt="Audio Mixing" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+                    </div>
+                    <div class="p-8">
+                        <div class="w-12 h-12 rounded-xl purple-gradient flex items-center justify-center mb-6">
+                            <i data-lucide="music" class="w-6 h-6"></i>
+                        </div>
+                        <h3 class="text-xl font-bold mb-3">Precision Audio</h3>
+                        <p class="text-gray-400 leading-relaxed">Non-destructive trimming, per-track volume, and instant fading. Your audio exactly how you need it, every single time.</p>
+                    </div>
+                </div>
+                <!-- Feature 4 -->
+                <div class="group card-glass rounded-2xl overflow-hidden hover:border-purple-500/30 transition-colors">
+                    <div class="h-48 overflow-hidden">
+                        <img src="images/remote_control.jpg" alt="Remote Control" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+                    </div>
+                    <div class="p-8">
+                        <div class="w-12 h-12 rounded-xl purple-gradient flex items-center justify-center mb-6">
+                            <i data-lucide="monitor" class="w-6 h-6"></i>
+                        </div>
+                        <h3 class="text-xl font-bold mb-3">Remote Control</h3>
+                        <p class="text-gray-400 leading-relaxed">Command your laptop to play videos or display images via smart cues. Sync your phone and laptop effortlessly.</p>
+                    </div>
+                </div>
+                <!-- Feature 5 -->
+                <div class="group card-glass rounded-2xl overflow-hidden hover:border-purple-500/30 transition-colors">
+                    <div class="h-48 overflow-hidden">
+                        <img src="images/offline_power.jpg" alt="Offline Power" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+                    </div>
+                    <div class="p-8">
+                        <div class="w-12 h-12 rounded-xl purple-gradient flex items-center justify-center mb-6">
+                            <i data-lucide="shield" class="w-6 h-6"></i>
+                        </div>
+                        <h3 class="text-xl font-bold mb-3">Offline Power</h3>
+                        <p class="text-gray-400 leading-relaxed">No Wi-Fi? Create a hotspot on your phone and MaestroTap will build its own server for seamless communication.</p>
+                    </div>
+                </div>
+                <!-- Feature 6 -->
+                <div class="group card-glass rounded-2xl overflow-hidden hover:border-purple-500/30 transition-colors">
+                    <div class="h-48 overflow-hidden">
+                        <img src="images/advanced_queue.jpg" alt="Advanced Queue" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+                    </div>
+                    <div class="p-8">
+                        <div class="w-12 h-12 rounded-xl purple-gradient flex items-center justify-center mb-6">
+                            <i data-lucide="layers" class="w-6 h-6"></i>
+                        </div>
+                        <h3 class="text-xl font-bold mb-3">Advanced Queue</h3>
+                        <p class="text-gray-400 leading-relaxed">Global Follow-On, track staging, and infinite playlists. Manage complex shows with ease and confidence.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Downloads Section -->
+    <section id="downloads" class="py-20 px-6">
+        <div class="max-w-5xl mx-auto">
+            <div class="card-glass p-12 rounded-3xl text-center border-purple-500/20 bg-purple-500/[0.02]">
+                <h2 class="text-4xl font-bold mb-6">Ready to Take Control?</h2>
+                <p class="text-gray-400 mb-12 max-w-xl mx-auto text-lg">Download the app on your Android device and the receiver for your PC or Mac.</p>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                    <!-- Play Store -->
+                    <a href="https://play.google.com/store/apps/details?id=com.maestrotap.app" class="p-6 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 transition flex flex-col items-center">
+                        <i data-lucide="play" class="w-10 h-10 text-purple-500 mb-4"></i>
+                        <span class="font-bold">Android App</span>
+                        <span class="text-xs text-gray-500 mt-2">Available on Play Store</span>
+                    </a>
+                    <!-- PC Receiver -->
+                    <a href="https://pub-7ebec4b8ab8e4600ba9be74fff44cab8.r2.dev/MaestroTap_Windows_v3.3.15.exe" class="p-6 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 transition flex flex-col items-center">
+                        <i data-lucide="monitor" class="w-10 h-10 text-blue-500 mb-4"></i>
+                        <span class="font-bold">PC Receiver</span>
+                        <span class="text-xs text-gray-500 mt-2">v3.3.15 for Windows</span>
+                    </a>
+                    <!-- Mac Receiver -->
+                    <div class="p-6 rounded-2xl bg-white/5 border border-white/10 opacity-60 cursor-not-allowed flex flex-col items-center">
+                        <i data-lucide="apple" class="w-10 h-10 text-gray-400 mb-4"></i>
+                        <span class="font-bold">Mac Receiver</span>
+                        <span class="text-xs text-gray-500 mt-2">Coming Soon</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Privacy Policy Section -->
+    <section id="privacy" class="py-20 px-6 border-t border-white/5">
+        <div class="max-w-4xl mx-auto">
+            <h2 class="text-2xl font-bold mb-8 flex items-center gap-3">
+                <i data-lucide="shield" class="w-6 h-6 text-purple-500"></i>
+                Privacy Policy
+            </h2>
+            <div class="card-glass p-8 rounded-2xl text-gray-400 text-sm leading-relaxed max-h-96 overflow-y-auto custom-scrollbar">
+                <h3 class="text-white font-bold mb-4">Privacy Policy for MaestroTap</h3>
+                <p class="mb-4 text-xs">Effective Date: November 24, 2025</p>
+
+                <p class="mb-4">This Privacy Policy governs the manner in which MaestroTap (the "App") collects, uses, maintains, and discloses information collected from users (each, a "User") of the MaestroTap mobile application.</p>
+
+                <h4 class="text-white font-bold mb-2">1. No Collection of Personal Information</h4>
+                <p class="mb-4">MaestroTap does not collect, store, or share any personal information from its users. We do not require you to provide any personal data to use the App, nor do we track your location, usage patterns, or any other personally identifiable information.</p>
+
+                <h4 class="text-white font-bold mb-2">2. No Use of Cookies or Tracking Technologies</h4>
+                <p class="mb-4">The App does not use cookies, web beacons, or any other tracking technologies to gather information about your activity or preferences.</p>
+
+                <h4 class="text-white font-bold mb-2">3. Permissions</h4>
+                <p class="mb-4">The App may request certain permissions to function correctly (e.g., Bluetooth for remote control, media access for playing music). These permissions are used solely for the intended functionality of the App and the data accessed by these permissions is not collected, stored, or transmitted by us.</p>
+
+                <h4 class="text-white font-bold mb-2">4. Third-Party Services</h4>
+                <p class="mb-4">MaestroTap does not integrate with any third-party analytics, advertising, or other services that would collect user data.</p>
+
+                <h4 class="text-white font-bold mb-2">5. Changes to this Privacy Policy</h4>
+                <p class="mb-4">We may update this privacy policy from time to time. We will notify you of any changes by posting the new Privacy Policy within the App or on a relevant platform. You are advised to review this Privacy Policy periodically for any changes.</p>
+
+                <h4 class="text-white font-bold mb-2">6. Your Acceptance of These Terms</h4>
+                <p class="mb-4">By using MaestroTap, you signify your acceptance of this Privacy Policy. If you do not agree to this policy, please do not use our App. Your continued use of the App following the posting of changes to this policy will be deemed your acceptance of those changes.</p>
+
+                <h4 class="text-white font-bold mb-2">7. Contacting Us</h4>
+                <p class="mb-4">If you have any questions about this Privacy Policy, please contact us at <a href="mailto:ianrhamilton.co.uk@gmail.com" class="text-purple-400 underline">ianrhamilton.co.uk@gmail.com</a>.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="py-12 px-6 text-center text-gray-500 text-sm">
+        <div class="max-w-7xl mx-auto">
+            <div class="flex items-center justify-center space-x-2 mb-6">
+                <div class="w-6 h-6 purple-gradient rounded flex items-center justify-center">
+                    <i data-lucide="zap" class="w-4 h-4 text-white"></i>
+                </div>
+                <span class="font-bold text-gray-300">MaestroTap</span>
+            </div>
+            <p>&copy; 2026 MaestroTap Show Control. All rights reserved.</p>
+            <p class="mt-2">Created for performers, by performers.</p>
+        </div>
+    </footer>
+
+    <script>
+        // Initialize Lucide icons
+        lucide.createIcons();
+    </script>
+</body>
+</html>

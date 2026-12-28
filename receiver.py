@@ -45,7 +45,7 @@ except Exception as e:
     ZBAR_AVAILABLE = False
 
 # --- Terminal Logging ---
-VERSION = "v3.3.10 Offline-Show"
+VERSION = "v3.3.15 Offline-Show"
 print(f"--- MaestroTap Receiver {VERSION} ---", flush=True)
 
 
@@ -128,6 +128,20 @@ def get_ffplay_path():
     if os.path.exists(cur_path):
         return cur_path
     return exe
+
+
+def ffplay_process_options():
+    """Keep ffplay's SDL window, but never create a Windows console window."""
+    if not sys.platform.startswith('win'):
+        return {}
+
+    # ffplay is a console-subsystem executable even though its actual video is
+    # displayed in an SDL window.  A windowed PyInstaller app must explicitly
+    # suppress that console; otherwise Windows 11 can route the first launch
+    # through Windows Terminal and break the stdin stream pipe (0x800700e8).
+    # Do not use STARTF_USESHOWWINDOW/SW_HIDE here: ffplay's SDL video is its
+    # first window, so that setting also hides the output the audience needs.
+    return {"creationflags": subprocess.CREATE_NO_WINDOW}
 
 def get_local_ip():
     if sys.platform.startswith('win'):
@@ -564,7 +578,8 @@ class ReceiverApp:
                 [ff_path, "-fs", "-alwaysontop", "-autoexit", "-v", "quiet", p_norm],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL
+                stderr=subprocess.DEVNULL,
+                **ffplay_process_options()
             )
             log_debug(f"[PROCESS] Started ffplay (PID: {self.ffplay_proc.pid})")
         except Exception as e: 
@@ -700,21 +715,34 @@ class ReceiverApp:
 
     def _handle_stream(self, conn):
         ff_path = get_ffplay_path()
-        flags = ["-fflags", "nobuffer", "-flags", "low_delay", "-framedrop", "-probesize", "32"]
+        # The receiver removes the phone's frame-length headers below before
+        # passing the resulting raw MJPEG stream to ffplay.
+        flags = [
+            "-f", "mjpeg",
+            "-fflags", "nobuffer",
+            "-flags", "low_delay",
+            "-avioflags", "direct",
+            "-analyzeduration", "0",
+            "-probesize", "32",
+            "-framedrop",
+            "-sync", "ext",
+            "-vf", "setpts=0",
+        ]
         cmd_list = [ff_path] + flags + ["-fs", "-alwaysontop", "-"]
         
         log_debug(f"[STREAM] Starting ffplay stream...")
         log_debug(f"[STREAM] Command: {' '.join(cmd_list)}")
 
         try:
-            # We DON'T hide the window here because ffplay IS the output window.
-            # But we keep stdout/stderr redirected to avoid pipe issues in the EXE.
+            # CREATE_NO_WINDOW only suppresses ffplay's console host. Its SDL
+            # full-screen video window remains visible.
             self.stream_proc = subprocess.Popen(
                 cmd_list,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                bufsize=0
+                bufsize=0,
+                **ffplay_process_options()
             )
             p = self.stream_proc
             log_debug(f"[STREAM] ffplay process started (PID: {p.pid})")
@@ -731,7 +759,61 @@ class ReceiverApp:
             except Exception as e:
                 log_error("Virtual Camera failed to initialize", e)
 
+        frame_queue = queue.Queue(maxsize=1)
+        writer_stop = threading.Event()
+        writer_error = []
+
+        def send_to_virtual_camera(jpg):
+            if not vcam:
+                return
+            try:
+                frame = cv2.imdecode(np.frombuffer(jpg, dtype=np.uint8), cv2.IMREAD_COLOR)
+                if frame is not None:
+                    frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                    if frame.shape[1] != 1280 or frame.shape[0] != 720:
+                        frame = cv2.resize(frame, (1280, 720))
+                    vcam.send(frame)
+                    vcam.sleep_until_next_frame()
+            except Exception as ve:
+                logging.debug(f"Virtual cam processing error: {ve}")
+
+        def ffplay_writer():
+            while not writer_stop.is_set():
+                try:
+                    jpg = frame_queue.get(timeout=0.25)
+                except queue.Empty:
+                    continue
+                try:
+                    if p.poll() is not None:
+                        raise BrokenPipeError("ffplay process exited")
+                    p.stdin.write(jpg)
+                    send_to_virtual_camera(jpg)
+                except (BrokenPipeError, OSError) as exc:
+                    writer_error.append(exc)
+                    writer_stop.set()
+                    break
+
+        def queue_latest_frame(jpg):
+            # Never let ffplay or virtual-camera rendering create a backlog.
+            # If output is busy, discard its pending stale frame and retain the
+            # newest camera image instead.
+            try:
+                frame_queue.put_nowait(jpg)
+            except queue.Full:
+                try:
+                    frame_queue.get_nowait()
+                except queue.Empty:
+                    pass
+                try:
+                    frame_queue.put_nowait(jpg)
+                except queue.Full:
+                    pass
+
+        writer_thread = threading.Thread(target=ffplay_writer, daemon=True)
+        writer_thread.start()
+
         try:
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             # Android DataOutputStream.writeUTF uses a two-byte big-endian byte
             # count. Stagecast envelopes contain ASCII only, so normal UTF-8 is
             # byte-compatible with Java's modified UTF encoding here.
@@ -740,19 +822,61 @@ class ReceiverApp:
             if self._verify_stagecast(auth) != "STREAM":
                 log_debug("[STREAM] Rejected unauthenticated connection.")
                 return
-            buffer = bytearray()
+            packet_buffer = bytearray()
+            legacy_frame_buffer = bytearray()
+            stream_mode = None
+
             while self.is_listening:
                 chunk = conn.recv(16384)
                 if not chunk:
                     log_debug("[STREAM] Connection closed by app.")
                     break
-                
+
                 try:
-                    if p.poll() is not None:
-                        log_debug("[STREAM] ffplay process exited.")
-                        break
-                    p.stdin.write(chunk)
-                    p.stdin.flush()
+                    if writer_error:
+                        raise writer_error[0]
+                    packet_buffer.extend(chunk)
+
+                    # Current phones prefix every JPEG with a four-byte,
+                    # big-endian size. Older builds sent concatenated JPEGs
+                    # directly; detect and continue to support both formats.
+                    if stream_mode is None and len(packet_buffer) >= 4:
+                        if packet_buffer[:2] == b'\xff\xd8':
+                            stream_mode = "raw"
+                            log_debug("[STREAM] Detected legacy raw MJPEG stream.")
+                        else:
+                            first_size = struct.unpack(">I", packet_buffer[:4])[0]
+                            if 0 < first_size <= 4 * 1024 * 1024:
+                                stream_mode = "framed"
+                                log_debug("[STREAM] Detected length-framed MJPEG stream.")
+                            else:
+                                raise ValueError(f"Invalid video frame size: {first_size}")
+
+                    if stream_mode == "raw":
+                        payload = bytes(packet_buffer)
+                        packet_buffer.clear()
+                        legacy_frame_buffer.extend(payload)
+                        while True:
+                            start = legacy_frame_buffer.find(b'\xff\xd8')
+                            end = legacy_frame_buffer.find(b'\xff\xd9', start + 2) if start != -1 else -1
+                            if start == -1 or end == -1:
+                                if start > 0:
+                                    del legacy_frame_buffer[:start]
+                                break
+                            jpg = bytes(legacy_frame_buffer[start:end + 2])
+                            del legacy_frame_buffer[:end + 2]
+                            queue_latest_frame(jpg)
+
+                    elif stream_mode == "framed":
+                        while len(packet_buffer) >= 4:
+                            frame_size = struct.unpack(">I", packet_buffer[:4])[0]
+                            if frame_size <= 0 or frame_size > 4 * 1024 * 1024:
+                                raise ValueError(f"Invalid video frame size: {frame_size}")
+                            if len(packet_buffer) < 4 + frame_size:
+                                break
+                            jpg = bytes(packet_buffer[4:4 + frame_size])
+                            del packet_buffer[:4 + frame_size]
+                            queue_latest_frame(jpg)
                 except (BrokenPipeError, OSError) as e:
                     # Check if we were the ones who killed it
                     if self.stream_proc is not None:
@@ -760,31 +884,12 @@ class ReceiverApp:
                     else:
                         log_debug("[STREAM] Pipe closed (intentionally killed).")
                     break
-
-                if vcam:
-                    buffer.extend(chunk)
-                    while True:
-                        start = buffer.find(b'\xff\xd8')
-                        end = buffer.find(b'\xff\xd9', start + 2) if start != -1 else -1
-                        if start == -1 or end == -1:
-                            if start > 0:
-                                del buffer[:start]
-                            break
-                        jpg = bytes(buffer[start:end + 2])
-                        del buffer[:end + 2]
-                        try:
-                            f = cv2.imdecode(np.frombuffer(jpg, dtype=np.uint8), cv2.IMREAD_COLOR)
-                            if f is not None:
-                                f = cv2.cvtColor(f, cv2.COLOR_BGR2RGB)
-                                if f.shape[1] != 1280 or f.shape[0] != 720: f = cv2.resize(f, (1280, 720))
-                                vcam.send(f); vcam.sleep_until_next_frame()
-                        except Exception as ve:
-                            logging.debug(f"Virtual cam processing error: {ve}")
         except Exception as e:
             if self.is_listening:
                 log_error("Stream loop exception", e)
         finally: 
             log_debug("[STREAM] Cleaning up stream processes.")
+            writer_stop.set()
             try: 
                 if p.poll() is None:
                     p.terminate()

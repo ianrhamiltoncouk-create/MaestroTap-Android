@@ -14,6 +14,13 @@ object AppConfig {
 
     const val ENABLE_STAGE_MEDIA = true
 
+    /**
+     * Temporary launch offer. Set this to false in a future release to hide the
+     * claim button. Existing claims remain valid through FOUNDING_USER_PRO_KEY.
+     */
+    const val ENABLE_FOUNDING_USER_OFFER = true
+    const val FOUNDING_USER_PRO_KEY = "founding_user_pro"
+
     const val PC_RECEIVER_URL = "https://www.maestrotap.com/#downloads"
 
     /**
@@ -39,6 +46,10 @@ object AppConfig {
         val isGooglePlayPro = prefs.getBoolean("is_pro_version", false) ||
             (BuildConfig.DEBUG && prefs.getBoolean("is_pro_promo", false))
 
-        return runtimeEnabled || isPromoActive || isGooglePlayPro
+        // 4. Founding-user access is permanent for this app installation and is
+        // deliberately independent of whether the offer button is still shown.
+        val isFoundingUser = prefs.getBoolean(FOUNDING_USER_PRO_KEY, false)
+
+        return runtimeEnabled || isPromoActive || isGooglePlayPro || isFoundingUser
     }
 }

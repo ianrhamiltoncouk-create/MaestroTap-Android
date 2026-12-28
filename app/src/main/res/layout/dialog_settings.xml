@@ -57,14 +57,15 @@
             android:text="@string/flic_config" />
 
         <Button
-            android:id="@+id/btnRedeemTrial"
+            android:id="@+id/btnFoundingUserPro"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:paddingVertical="12dp"
             android:textAllCaps="false"
-            android:text="@string/activate_trial"
-            android:backgroundTint="@color/purple_button" />
+            android:text="@string/founding_user_free_pro"
+            android:backgroundTint="#D59B24"
+            android:textColor="@color/colorWhite" />
 
         <Button
             android:id="@+id/btnRateApp"

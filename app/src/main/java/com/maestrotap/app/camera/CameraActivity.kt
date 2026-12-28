@@ -126,6 +126,9 @@ fun AppContent(onAddCueTrack: (String, Int, String) -> Unit = {_,_,_->}, onBack:
     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
         requiredPermissions.add(Manifest.permission.NEARBY_WIFI_DEVICES)
     }
+    if (android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.P) {
+        requiredPermissions.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+    }
 
     val permissionState = rememberMultiplePermissionsState(permissions = requiredPermissions)
 
@@ -420,6 +423,8 @@ fun MainScreen(onBack: () -> Unit) {
     
     // Recording state
     var isRecordingLocally by remember { mutableStateOf(false) }
+    var isStartingLocalRecording by remember { mutableStateOf(false) }
+    var isStoppingLocalRecording by remember { mutableStateOf(false) }
     var activeRecording: androidx.camera.video.Recording? by remember { mutableStateOf(null) }
     val videoCapture = remember {
         val recorder = Recorder.Builder()
@@ -594,21 +599,25 @@ fun MainScreen(onBack: () -> Unit) {
     }
 
     val pipNotSupportedMsg = stringResource(R.string.pip_not_supported)
-    fun bindCamera(forStreaming: Boolean) {
-        val provider = cameraProvider ?: return
+    fun bindCamera(
+        forStreaming: Boolean,
+        includeVideoCapture: Boolean = isRecordingLocally ||
+            isStartingLocalRecording || isStoppingLocalRecording || activeRecording != null
+    ): Boolean {
+        val provider = cameraProvider ?: return false
         provider.unbindAll()
         
         try {
             val primarySelector = if (isFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
             val useCases = mutableListOf<androidx.camera.core.UseCase>(preview)
-            if (isRecordingLocally) useCases.add(videoCapture)
+            if (includeVideoCapture) useCases.add(videoCapture)
             if (forStreaming) useCases.add(imageAnalysis)
 
             if (isDualCameraEnabled && deviceSupportsConcurrentCameras) {
                 val secondarySelector = if (isFrontCamera) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
                 
                 val primaryGroup = UseCaseGroup.Builder().addUseCase(preview)
-                if (isRecordingLocally) primaryGroup.addUseCase(videoCapture)
+                if (includeVideoCapture) primaryGroup.addUseCase(videoCapture)
                 if (forStreaming) primaryGroup.addUseCase(imageAnalysis)
                 
                 val secondaryGroup = UseCaseGroup.Builder().addUseCase(secondaryPreview)
@@ -633,18 +642,35 @@ fun MainScreen(onBack: () -> Unit) {
                 cameraControl?.enableTorch(isTorchOn)
                 preview.setSurfaceProvider(surfaceProvider)
             }
+            return true
         } catch(e: Exception) {
             Log.e("MainScreen", "Use case binding failed", e)
             if (isDualCameraEnabled) {
                 isDualCameraEnabled = false
                 android.widget.Toast.makeText(context, pipNotSupportedMsg, android.widget.Toast.LENGTH_LONG).show()
-                bindCamera(forStreaming)
+                return bindCamera(forStreaming, includeVideoCapture)
             }
+            return false
         }
     }
 
     val videoSavedMsg = stringResource(R.string.video_saved_gallery)
     fun startLocalRecording() {
+        // CameraX permits only one active/pending recording per Recorder. The
+        // Start event can be delayed on older phones, so the Recording handle
+        // (rather than only the Start event) is the authoritative guard.
+        if (activeRecording != null || isStartingLocalRecording || isStoppingLocalRecording) {
+            Log.w("MainScreen", "Ignoring duplicate local recording start")
+            return
+        }
+
+        isStartingLocalRecording = true
+        if (!bindCamera(forStreaming = isStreaming, includeVideoCapture = true)) {
+            isStartingLocalRecording = false
+            android.widget.Toast.makeText(context, "Unable to prepare video recording", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+
         val name = "MaestroRecord_${System.currentTimeMillis()}.mp4"
         val contentValues = android.content.ContentValues().apply {
             put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
@@ -659,31 +685,82 @@ fun MainScreen(onBack: () -> Unit) {
             .setContentValues(contentValues)
             .build()
 
-        activeRecording = videoCapture.output
-            .prepareRecording(context, mediaStoreOutputOptions)
-            .withAudioEnabled()
-            .start(ContextCompat.getMainExecutor(context)) { recordEvent ->
-                when(recordEvent) {
-                    is androidx.camera.video.VideoRecordEvent.Start -> {
-                        isRecordingLocally = true
-                    }
-                    is androidx.camera.video.VideoRecordEvent.Finalize -> {
-                        isRecordingLocally = false
-                        if (recordEvent.hasError()) {
-                            activeRecording?.stop()
+        try {
+            activeRecording = videoCapture.output
+                .prepareRecording(context, mediaStoreOutputOptions)
+                .withAudioEnabled()
+                .start(ContextCompat.getMainExecutor(context)) { recordEvent ->
+                    when(recordEvent) {
+                        is androidx.camera.video.VideoRecordEvent.Start -> {
+                            isStartingLocalRecording = false
+                            isRecordingLocally = true
+                        }
+                        is androidx.camera.video.VideoRecordEvent.Finalize -> {
+                            val failed = recordEvent.hasError()
+                            isStartingLocalRecording = false
+                            isStoppingLocalRecording = false
+                            isRecordingLocally = false
                             activeRecording = null
-                        } else {
-                            android.widget.Toast.makeText(context, videoSavedMsg, android.widget.Toast.LENGTH_SHORT).show()
+
+                            // Remove VideoCapture only after CameraX confirms the
+                            // previous recording is fully finalized. Rebinding any
+                            // earlier allows a second start to race the old one.
+                            bindCamera(forStreaming = isStreaming, includeVideoCapture = false)
+
+                            if (failed) {
+                                Log.e("MainScreen", "Local recording finalized with error ${recordEvent.error}")
+                                android.widget.Toast.makeText(context, "Video recording failed", android.widget.Toast.LENGTH_SHORT).show()
+                            } else {
+                                android.widget.Toast.makeText(context, videoSavedMsg, android.widget.Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                 }
-            }
+        } catch (e: Exception) {
+            Log.e("MainScreen", "Could not start local recording", e)
+            isStartingLocalRecording = false
+            isStoppingLocalRecording = false
+            isRecordingLocally = false
+            activeRecording = null
+            bindCamera(forStreaming = isStreaming, includeVideoCapture = false)
+            android.widget.Toast.makeText(context, "Unable to start video recording", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun stopLocalRecording() {
-        activeRecording?.stop()
-        activeRecording = null
+        if (isStoppingLocalRecording) return
+        val recording = activeRecording ?: run {
+            isStartingLocalRecording = false
+            isRecordingLocally = false
+            return
+        }
+
+        isStoppingLocalRecording = true
+        isStartingLocalRecording = false
         isRecordingLocally = false
+        try {
+            // Keep activeRecording non-null until Finalize arrives so another
+            // click cannot start a second recording during CameraX cleanup.
+            recording.stop()
+        } catch (e: Exception) {
+            Log.e("MainScreen", "Could not stop local recording", e)
+            isStoppingLocalRecording = false
+            activeRecording = null
+            bindCamera(forStreaming = isStreaming, includeVideoCapture = false)
+        }
+    }
+
+    val latestActiveRecording by rememberUpdatedState(activeRecording)
+    DisposableEffect(Unit) {
+        onDispose {
+            // Do not leave a Recorder session alive when this Compose screen is
+            // replaced or the activity is recreated.
+            try {
+                latestActiveRecording?.stop()
+            } catch (e: Exception) {
+                Log.w("MainScreen", "Could not stop recording during disposal", e)
+            }
+        }
     }
 
     val connFailedMsg = stringResource(R.string.connection_failed)
@@ -918,8 +995,19 @@ fun MainScreen(onBack: () -> Unit) {
                     }
                 }
 
-                IconButton(onClick = { if (isRecordingLocally) stopLocalRecording() else startLocalRecording() }, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Default.PlayArrow, null, tint = if (isRecordingLocally) Color.Red else Color.White, modifier = Modifier.size(28.dp))
+                val hasLocalRecordingSession = isRecordingLocally || isStartingLocalRecording ||
+                    isStoppingLocalRecording || activeRecording != null
+                IconButton(
+                    onClick = { if (hasLocalRecordingSession) stopLocalRecording() else startLocalRecording() },
+                    enabled = !isStoppingLocalRecording,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        null,
+                        tint = if (hasLocalRecordingSession) Color.Red else Color.White,
+                        modifier = Modifier.size(28.dp)
+                    )
                 }
 
                 IconButton(onClick = { menuExpanded = !menuExpanded }, modifier = Modifier.size(40.dp)) {

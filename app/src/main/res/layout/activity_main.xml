@@ -194,7 +194,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_toEndOf="@id/selectAllCheckbox"
-                android:layout_toStartOf="@+id/btnSavePlaylist"
+                android:layout_toStartOf="@+id/btnFullscreenNowPlaying"
                 android:text="@string/main"
                 android:textColor="@color/colorWhite"
                 android:textSize="20sp"
@@ -204,6 +204,19 @@
                 android:drawablePadding="8dp"
                 app:drawableEndCompat="@android:drawable/arrow_down_float"
                 android:layout_centerVertical="true" />
+
+            <ImageButton
+                android:id="@+id/btnFullscreenNowPlaying"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_alignParentEnd="true"
+                android:layout_centerVertical="true"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/open_fullscreen_now_playing"
+                android:padding="8dp"
+                android:src="@drawable/ic_fullscreen"
+                android:visibility="gone"
+                app:tint="@color/colorWhite" />
 
             <Button
                 android:id="@+id/btnSavePlaylist"

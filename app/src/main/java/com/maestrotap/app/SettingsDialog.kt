@@ -50,9 +50,19 @@ class SettingsDialog : DialogFragment() {
             dismiss()
         }
 
-        binding.btnRedeemTrial.setOnClickListener {
-            (activity as? MainActivity)?.activateTrialDirectly()
-            dismiss()
+        val hasFoundingAccess = prefs.getBoolean(AppConfig.FOUNDING_USER_PRO_KEY, false)
+        binding.btnFoundingUserPro.visibility =
+            if (AppConfig.ENABLE_FOUNDING_USER_OFFER && !hasFoundingAccess) View.VISIBLE else View.GONE
+        binding.btnFoundingUserPro.setOnClickListener {
+            AlertDialog.Builder(requireContext())
+                .setTitle(R.string.founding_user_pro_title)
+                .setMessage(R.string.founding_user_pro_message)
+                .setPositiveButton(R.string.claim_free_pro) { _, _ ->
+                    (activity as? MainActivity)?.activateFoundingUserPro()
+                    dismiss()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
         }
 
         binding.btnRateApp.setOnClickListener {

@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.appcompat.app.AlertDialog
+import android.app.Dialog
 import android.text.TextWatcher // Import TextWatcher
 import android.content.Context
 import android.content.Intent
@@ -63,11 +64,18 @@ import android.os.Looper
 import android.content.BroadcastReceiver // Import BroadcastReceiver
 import android.view.WindowManager
 import com.maestrotap.app.databinding.ActivityMainBinding
+import com.maestrotap.app.databinding.DialogFullscreenNowPlayingBinding
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.*
 
 class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionListener, TrackMoveListener {
 
     private lateinit var binding: ActivityMainBinding
+    private var fullscreenNowPlayingDialog: Dialog? = null
+    private var fullscreenNowPlayingBinding: DialogFullscreenNowPlayingBinding? = null
+    private var latestPlaybackState = PlaybackStateCompat.STATE_NONE
 
     private val PERMISSION_REQUEST_CODE = 1
     private val STORAGE_PERMISSION_REQUEST_CODE = 2
@@ -97,6 +105,9 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         if (Build.VERSION.SDK_INT < 33) {
             permissions.add(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+            permissions.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
         
         if (Build.VERSION.SDK_INT < 31) {
             permissions.add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -119,6 +130,9 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
 
         if (Build.VERSION.SDK_INT < 33) {
             permissions.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+            permissions.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
 
         if (Build.VERSION.SDK_INT < 31) {
@@ -452,9 +466,11 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                         intent.getIntExtra(MusicService.EXTRA_TRACK_INDEX, currentTrackIndex),
                         intent.getLongExtra(MusicService.EXTRA_PLAYBACK_POSITION, 0L)
                     )
+                    updateFullscreenNowPlaying()
                 }
                 MusicService.ACTION_PLAYBACK_STATE_CHANGED -> {
                     val newState = intent.getIntExtra(MusicService.EXTRA_PLAYBACK_STATE, PlaybackStateCompat.STATE_NONE)
+                    latestPlaybackState = newState
                     val trackTitle = intent.getStringExtra("extra_track_title")?.uppercase() ?: ""
                     applyPlaybackProgress(
                         intent.getIntExtra(MusicService.EXTRA_TRACK_INDEX, currentTrackIndex),
@@ -489,6 +505,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                     if (newState == PlaybackStateCompat.STATE_STOPPED) {
                         stopSessionTimer()
                     }
+                    updateFullscreenNowPlaying()
                 }
             }
         }
@@ -752,6 +769,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 binding.tabMedia.visibility = View.GONE
             }
             binding.txtHeader.setOnClickListener { handleHeaderClick() }
+            binding.btnFullscreenNowPlaying.setOnClickListener { showFullscreenNowPlaying() }
             binding.appTitle.setOnLongClickListener {
                 showPromoCodeDialog()
                 true
@@ -1131,8 +1149,10 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     }
 
     override fun onDestroy() {
-        super.onDestroy()
         try {
+            fullscreenNowPlayingDialog?.dismiss()
+            fullscreenNowPlayingDialog = null
+            fullscreenNowPlayingBinding = null
             stopSessionTimer()
             sessionTimerHandler.removeCallbacksAndMessages(null)
             handler.removeCallbacksAndMessages(null)
@@ -1142,6 +1162,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         } catch (e: Exception) {
             Log.w("MainActivity", "Error in onDestroy cleanup: ${e.message}")
         }
+        super.onDestroy()
     }
 
 
@@ -1596,19 +1617,13 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
     override fun onTrackSingleTapped(index: Int) {
         if (activeTab == binding.tabControls && currentActiveListIndex == 0 && index >= 0 && index < activeLists.getOrNull(0)?.tracks?.size ?: 0) {
 
-            // --- NEW LOGIC ---
             val currentState = prefs.getInt("current_playback_state", PlaybackStateCompat.STATE_PAUSED)
-            // Check if music is playing
             if (currentState == PlaybackStateCompat.STATE_PLAYING) {
-                Log.d("MainActivity", "Single tap ignored because music is playing.")
-                // Only show toast if they tap a *different* track
                 if (index != currentTrackIndex) {
                     Toast.makeText(this, getString(R.string.double_tap_to_play), Toast.LENGTH_SHORT).show()
                 }
-                return // Do nothing, whether it's the same track or a different one.
+                return
             }
-            // --- END NEW LOGIC ---
-
 
             Log.d("MainActivity", "Single tap (Prepare) Now Playing $index")
             currentTrackIndex = index
@@ -2056,6 +2071,8 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         }
 
         binding.txtHeader.isVisible = isControls || isTracks || isPlaylists
+        binding.btnFullscreenNowPlaying.isVisible =
+            isControls && currentActiveListIndex == 0 && activeLists.getOrNull(0)?.tracks?.isNotEmpty() == true
         binding.btnSavePlaylist.isVisible = false
         binding.btnSavePlaylistBottom.isVisible = isPlaylists && viewingPlaylist != null
         binding.mainControlsContainer.isVisible = !isCamera
@@ -2200,6 +2217,84 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         }
     }
 
+    private fun showFullscreenNowPlaying() {
+        if (activeLists.getOrNull(0)?.tracks?.isEmpty() != false) return
+
+        fullscreenNowPlayingDialog?.dismiss()
+        val dialogBinding = DialogFullscreenNowPlayingBinding.inflate(layoutInflater)
+        val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen).apply {
+            setContentView(dialogBinding.root)
+            setOnDismissListener {
+                fullscreenNowPlayingDialog = null
+                fullscreenNowPlayingBinding = null
+            }
+        }
+        fullscreenNowPlayingDialog = dialog
+        fullscreenNowPlayingBinding = dialogBinding
+        dialogBinding.btnCloseFullscreen.setOnClickListener { dialog.dismiss() }
+        dialogBinding.btnFullscreenPrevious.setOnClickListener {
+            startMusicService(MusicService.ACTION_PREV)
+        }
+        dialogBinding.btnFullscreenPlayPause.setOnClickListener {
+            startMusicService(MusicService.ACTION_PLAY_PAUSE)
+        }
+        dialogBinding.btnFullscreenNext.setOnClickListener {
+            startMusicService(MusicService.ACTION_NEXT)
+        }
+
+        dialog.show()
+        dialog.window?.let { window ->
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            WindowInsetsControllerCompat(window, window.decorView).apply {
+                hide(WindowInsetsCompat.Type.systemBars())
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        }
+        updateFullscreenNowPlaying()
+        startMusicService(MusicService.ACTION_REQUEST_PLAYBACK_STATE)
+    }
+
+    private fun updateFullscreenNowPlaying() {
+        val dialogBinding = fullscreenNowPlayingBinding ?: return
+        val nowPlayingList = activeLists.getOrNull(0)
+        val tracks = nowPlayingList?.tracks.orEmpty()
+        val hasCurrentTrack = currentTrackIndex in tracks.indices
+
+        dialogBinding.txtFullscreenPlaylistName.text =
+            nowPlayingList?.name ?: getString(R.string.now_playing)
+        dialogBinding.txtFullscreenCurrentTrack.text =
+            if (hasCurrentTrack) tracks[currentTrackIndex].title else getString(R.string.nothing_playing)
+
+        dialogBinding.txtFullscreenNextTrack.text = when {
+            hasCurrentTrack && currentTrackIndex + 1 in tracks.indices -> tracks[currentTrackIndex + 1].title
+            hasCurrentTrack -> getString(R.string.end_of_playlist)
+            tracks.isNotEmpty() -> tracks.first().title
+            else -> getString(R.string.end_of_playlist)
+        }
+
+        val effectiveState = if (latestPlaybackState == PlaybackStateCompat.STATE_NONE) {
+            prefs.getInt("current_playback_state", PlaybackStateCompat.STATE_NONE)
+        } else latestPlaybackState
+        dialogBinding.txtFullscreenPlaybackState.text = when (effectiveState) {
+            PlaybackStateCompat.STATE_PLAYING -> getString(R.string.playback_playing)
+            PlaybackStateCompat.STATE_PAUSED -> getString(R.string.playback_paused)
+            else -> getString(R.string.playback_stopped)
+        }
+        dialogBinding.btnFullscreenPlayPause.text = getString(
+            if (effectiveState == PlaybackStateCompat.STATE_PLAYING) R.string.pause else R.string.play
+        )
+
+        val hasPreviousTrack = hasCurrentTrack && currentTrackIndex > 0
+        dialogBinding.btnFullscreenPrevious.isEnabled = hasPreviousTrack
+        dialogBinding.btnFullscreenPrevious.alpha = if (hasPreviousTrack) 1f else 0.4f
+
+        val hasNextTrack = hasCurrentTrack && currentTrackIndex + 1 in tracks.indices
+        dialogBinding.btnFullscreenNext.isEnabled = hasNextTrack
+        dialogBinding.btnFullscreenNext.alpha = if (hasNextTrack) 1f else 0.4f
+    }
+
 
     private fun showCurrentPlaylistView() {
         Log.d("MainActivity", "Show Controls")
@@ -2223,7 +2318,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             binding.btnPlayStopGroup.isVisible = false
             binding.btnClearList.isVisible = false
             binding.btnSaveNowPlaying.isVisible = false
-            // btnFullScreen.isVisible = false // <-- REMOVED
+            binding.btnFullscreenNowPlaying.isVisible = false
             binding.btnGlobalRunThrough.isVisible = false
             return
         }
@@ -2244,7 +2339,8 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
         binding.btnPlayStopGroup.isVisible = showPlayControls
         binding.btnClearList.isVisible = showPlayControls && currentActiveListIndex == 0
         binding.btnSaveNowPlaying.isVisible = showPlayControls && currentActiveListIndex == 0
-        // btnFullScreen.isVisible = showPlayControls // <-- REMOVED
+        binding.btnFullscreenNowPlaying.isVisible =
+            currentActiveListIndex == 0 && currentListInfo.tracks.isNotEmpty()
         binding.btnGlobalRunThrough.isVisible = showPlayControls && currentActiveListIndex == 0
 
         if (currentListInfo.isMinimized) {
@@ -2293,6 +2389,7 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             itemTouchHelper?.attachToRecyclerView(binding.trackListRecyclerView)
 
         }
+        updateFullscreenNowPlaying()
     }
 
 
@@ -2693,6 +2790,8 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
                 putExtra(MusicService.EXTRA_RUN_THROUGH, t.runThrough)
                 putExtra(MusicService.EXTRA_PAUSE_AND_HOLD, t.pauseAndHold)
                 putExtra(MusicService.EXTRA_VOLUME, t.volume)
+                putExtra(MusicService.EXTRA_LINK_NEXT, t.linkNext)
+                putExtra(MusicService.EXTRA_LINK_DELAY_MS, t.linkDelayMs)
                 putExtra(MusicService.EXTRA_PAIRED_SFX_URI, t.pairedSfxUri)
                 putStringArrayListExtra(MusicService.EXTRA_PAIRED_SFX_URIS, ArrayList(t.pairedSfxUris))
             }
@@ -2853,6 +2952,20 @@ class MainActivity : AppCompatActivity(), TrackActionListener, PlaylistActionLis
             else -> {
                 Toast.makeText(this, "Activation failed.", Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    fun activateFoundingUserPro() {
+        if (!AppConfig.ENABLE_FOUNDING_USER_OFFER) return
+
+        if (proVersionManager.claimFoundingUserAccess()) {
+            Toast.makeText(this, R.string.founding_user_pro_unlocked, Toast.LENGTH_LONG).show()
+            if (AppConfig.isMediaEnabled(this)) {
+                binding.tabMedia.visibility = View.VISIBLE
+                setupCameraComposeView()
+            }
+        } else {
+            Toast.makeText(this, R.string.founding_user_pro_failed, Toast.LENGTH_SHORT).show()
         }
     }
 

@@ -24,6 +24,25 @@ if sys.platform.startswith('win'):
     ffplay_path = os.path.abspath('ffplay.exe') if os.path.exists('ffplay.exe') else shutil.which('ffplay.exe')
     if ffplay_path:
         binaries.append((ffplay_path, '.'))
+
+    # Bundle Tk explicitly. Some Windows Python installations can run Tk but
+    # fail PyInstaller's automatic Tcl/Tk discovery, which otherwise produces
+    # a receiver that exits immediately on launch.
+    python_root = sys.prefix
+    tcl_root = os.path.join(python_root, 'tcl')
+    tkinter_pyd = os.path.join(python_root, 'DLLs', '_tkinter.pyd')
+    tcl_dll = os.path.join(python_root, 'DLLs', 'tcl86t.dll')
+    tk_dll = os.path.join(python_root, 'DLLs', 'tk86t.dll')
+    if os.path.isdir(os.path.join(tcl_root, 'tcl8.6')) and os.path.isdir(os.path.join(tcl_root, 'tk8.6')):
+        datas.extend([
+            (os.path.join(tcl_root, 'tcl8.6'), '_tcl_data'),
+            (os.path.join(tcl_root, 'tk8.6'), '_tk_data'),
+        ])
+        binaries.extend([
+            (tkinter_pyd, '.'),
+            (tcl_dll, '.'),
+            (tk_dll, '.'),
+        ])
 elif sys.platform == 'darwin':
     ffplay_path = shutil.which('ffplay')
     if ffplay_path:
@@ -44,7 +63,7 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     hiddenimports=['cryptography', 'cryptography.hazmat.primitives.ciphers.aead', 'cv2', 'pyzbar', 'pyvirtualcam', 'numpy', 'pygame', 'pygame.mixer', 'qrcode', 'PIL', 'PIL.Image', 'PIL.ImageTk', 'tkinter'],
-    hookspath=[],
+    hookspath=['pyinstaller_hooks'],
     hooksconfig={},
     runtime_hooks=[],
     excludes=[],
